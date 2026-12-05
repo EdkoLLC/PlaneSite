@@ -1,9 +1,9 @@
 {
- "version": "2.0.22",
+ "version": "2.0.23",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.22.zip",
- "sha256": "9fc72822c625fef2b7c4c49ec663f6bf1be77c99ac632e05caf1163a05364be0",
- "notes": "Feedback window: shorter text.",
+ "app_zip": "updates/planesite-app-2.0.23.zip",
+ "sha256": "5e06728b3704e9f7884862a9ad74b5f2ea3fa1ba28a6996275f79c70bc508824",
+ "notes": "Feedback: attach screenshots or files, and optionally the open project's diagnostics.",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
