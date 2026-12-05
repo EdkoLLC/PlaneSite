@@ -128,16 +128,29 @@ window.addEventListener("pagehide", () => {
   try { navigator.sendBeacon("/api/window", JSON.stringify({ state: "closed" })); } catch (e) { /* ignore */ }
 });
 
+const contact = { slowSince: 0, refused: 0 };
 async function refresh() {
   // whatever happens, the next refresh is scheduled: a failed request or a display error must
   // not leave the window showing stale progress
   let next = 3000;
   try {
     try {
-      status = await api("/api/status", undefined, 15000);
+      status = await api("/api/status", undefined, 20000);
+      contact.slowSince = 0; contact.refused = 0;
     } catch (e) {
-      if (!updRestarting) toast("Lost contact with PlaneSite. Start it again from the Start menu or desktop icon.");
       next = 4000;
+      if (updRestarting) return;
+      if (e.name === "AbortError") {
+        // No answer in time: PlaneSite is still there but busy, or this request is queued behind
+        // map images the browser is still loading (it only opens a few connections at once).
+        contact.refused = 0;
+        if (!contact.slowSince) contact.slowSince = Date.now();
+        else if (Date.now() - contact.slowSince > 120000)
+          toast("PlaneSite is slow to respond. It is still running; the map may take a moment.", 6000);
+      } else if (e instanceof TypeError) {
+        // the connection was refused: PlaneSite really isn't running (twice in a row, to be sure)
+        if (++contact.refused >= 2) toast("Lost contact with PlaneSite. Start it again from the Start menu or desktop icon.");
+      }
       return;
     }
     try { render(); } catch (e) { reportError("render: " + (e.stack || e.message)); }
