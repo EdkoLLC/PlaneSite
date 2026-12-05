@@ -10,6 +10,11 @@
 //     header {tiles: [{row, col, status, type, len}], used, cap, month}, then the tile bytes in order.
 //     429 {"over": true, ...} when this month's cap would be passed.
 // GET /v1/status   {month, used, cap}
+// POST /v1/feedback {message, name, email, version, os}   a suggestion from a PlaneSite user. Kept in
+//     D1 (table feedback, made on first use) and, when the MAIL binding is set up, emailed to MAIL_TO
+//     from MAIL_FROM with Reply-To the user's address. {ok, emailed}. 429 when sent too often.
+
+import { EmailMessage } from "cloudflare:email";
 
 const ESRI = "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile";
 const MAX_TILES = 36;
@@ -38,9 +43,74 @@ async function reserve(env, n) {
   return r ? { ok: true, used: r.tiles, cap, month: m } : { ok: false, ...(await usage(env)) };
 }
 
+// ------------------------------------------------------------------ feedback
+const clean = (v, n) => String(v == null ? "" : v).replace(/\r\n?/g, "\n").slice(0, n).trim();
+const oneLine = (v, n) => clean(v, n).replace(/[\x00-\x1f\x7f]+/g, " ");
+const b64 = (s) => {
+  const bytes = new TextEncoder().encode(s);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+};
+const mimeWord = (s) => /^[\x20-\x7e]*$/.test(s) ? s : "=?UTF-8?B?" + b64(s) + "?=";
+
+async function feedback(request, env) {
+  let b;
+  try { b = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  const message = clean(b.message, 8000);
+  if (!message) return json({ error: "The message is empty." }, 400);
+  const name = oneLine(b.name, 100), version = oneLine(b.version, 40), os = oneLine(b.os, 120);
+  let email = oneLine(b.email, 200);
+  if (email && !/^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/.test(email)) email = "";
+  const ip = request.headers.get("CF-Connecting-IP") || "";
+  const now = Date.now();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, " +
+    "ip TEXT, version TEXT, os TEXT, name TEXT, email TEXT, message TEXT NOT NULL)").run();
+  // a person can't flood it: 6 an hour from one address, 200 a day in all
+  const mine = await env.DB.prepare("SELECT COUNT(*) AS n FROM feedback WHERE ip = ? AND ts > ?")
+    .bind(ip, now - 3600e3).first();
+  const all = await env.DB.prepare("SELECT COUNT(*) AS n FROM feedback WHERE ts > ?").bind(now - 86400e3).first();
+  if ((mine && mine.n >= 6) || (all && all.n >= 200))
+    return json({ error: "Too much feedback at once. Try again later." }, 429);
+  await env.DB.prepare("INSERT INTO feedback (ts, ip, version, os, name, email, message) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(now, ip, version, os, name, email, message).run();
+
+  let emailed = false;
+  if (env.MAIL && env.MAIL_TO && env.MAIL_FROM) {
+    const who = name || email || "a PlaneSite user";
+    const body = message + "\n\n--\n" +
+      "From: " + (name || "(no name)") + (email ? " <" + email + ">" : " (no email given)") + "\n" +
+      "PlaneSite " + (version || "?") + (os ? " on " + os : "") + "\n" +
+      "Sent " + new Date(now).toISOString().replace("T", " ").slice(0, 16) + " UTC\n";
+    const headers = [
+      "From: " + mimeWord("PlaneSite feedback") + " <" + env.MAIL_FROM + ">",
+      "To: <" + env.MAIL_TO + ">",
+      ...(email ? ["Reply-To: " + (name ? mimeWord(name) + " " : "") + "<" + email + ">"] : []),
+      "Subject: " + mimeWord("PlaneSite feedback from " + who),
+      "Date: " + new Date(now).toUTCString(),
+      "Message-ID: <" + crypto.randomUUID() + "@" + env.MAIL_FROM.split("@")[1] + ">",
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=utf-8",
+      "Content-Transfer-Encoding: base64",
+    ];
+    const raw = headers.join("\r\n") + "\r\n\r\n" + b64(body).replace(/.{76}/g, "$&\r\n") + "\r\n";
+    try {
+      await env.MAIL.send(new EmailMessage(env.MAIL_FROM, env.MAIL_TO, raw));
+      emailed = true;
+    } catch (e) {
+      console.log("feedback email failed: " + e);       // still kept in D1
+    }
+  }
+  return json({ ok: true, emailed });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/v1/feedback") {
+      if (request.method !== "POST") return json({ error: "POST only" }, 405);
+      return feedback(request, env);
+    }
     if (request.method !== "GET") return json({ error: "GET only" }, 405);
     if (url.pathname === "/v1/status") return json(await usage(env));
     if (url.pathname !== "/v1/block") return json({ error: "not found" }, 404);

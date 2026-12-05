@@ -132,10 +132,10 @@ p.small { height: auto; padding: 0; }   /* .small is the small-button size; a sm
 
 label { display: block; margin: 10px 0 4px; font-size: 13px; color: var(--ink-2); }
 label > input:not([type=checkbox]):not([type=radio]):not([type=range]), label > select { display: block; width: 100%; margin-top: 4px; }
-input[type=text], input:not([type]), input[type=number], select {
+input[type=text], input:not([type]), input[type=number], input[type=email], select {
   height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; min-width: 0;
 }
-input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--stake); outline-offset: 1px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--stake); outline-offset: 1px; }
 .pathrow { display: flex; gap: 6px; margin-top: 4px; }
 .pathrow input { flex: 1; }
 .check { display: flex; align-items: center; gap: 8px; color: var(--ink); margin: 8px 0; }
@@ -595,3 +595,11 @@ dialog.modal .bar { margin: 4px 0 12px; }
 .esriown { margin: 10px 0 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); }
 .esriown summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .esriown[open] summary { margin-bottom: 8px; }
+
+/* feedback */
+#fbMsg { display: block; width: 100%; margin-top: 4px; min-height: 120px; resize: vertical; box-sizing: border-box;
+  font: inherit; font-size: 14px; line-height: 1.45; color: var(--ink); padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; }
+.fbrow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.fbrow small { color: var(--ink-3, var(--ink-2)); font-weight: 400; }
+@media (max-width: 560px) { .fbrow { grid-template-columns: 1fr; } }
