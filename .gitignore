@@ -5,3 +5,4 @@ _update/
 dist/
 *.zip
 !updates/*.zip
+.scratch/
