@@ -1,9 +1,9 @@
 {
- "version": "2.0.14",
+ "version": "2.0.15",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.14.zip",
- "sha256": "bbbbf4be2b81986b744552af1f8ee85ea0e86651cef0df57783e4ffb9cd98507",
- "notes": "No more false 'Lost contact with PlaneSite' messages while the map is loading on slower computers.",
+ "app_zip": "updates/planesite-app-2.0.15.zip",
+ "sha256": "b500daeb1756527d546addaaaafa7821e8488f407484221a26b8385273e9be37",
+ "notes": "Smoother orthomosaics on turf and water: brightness now blends evenly across the places where photos meet (no more blocky patches on fairways and greens). Process a job again to get it.",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
