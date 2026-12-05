@@ -9,6 +9,6 @@ CAP = "1900000"
 [[d1_databases]]
 binding = "DB"
 database_name = "planesite-imagery"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "3a83b49e-1ddf-46e1-9355-81a80186b77e"
 
 # The Esri key is a secret, never in this file:  wrangler secret put ESRI_KEY
