@@ -121,8 +121,16 @@
         <li><label class="check"><input type="checkbox" id="lyrOrtho" checked> Orthomosaic</label>
           <label class="opacity">Opacity<input type="range" id="lyrOrthoOp" min="0.1" max="1" step="0.05" value="1"></label></li>
         <li><label class="check"><input type="checkbox" id="lyrAreas" checked> Areas</label></li>
-        <li><label class="check"><input type="checkbox" id="lyrBase" checked> Satellite map <small class="muted">(USDA NAIP)</small></label>
-          <p class="hint small basenote">Aerial imagery from the USDA, usually 1–3 years old. Needs internet the first time an area is shown; it is then kept with the project.</p></li>
+        <li><label class="check"><input type="checkbox" id="lyrBase" checked> Satellite map</label>
+          <div class="basesrc">
+            <select id="lyrBaseSrc" aria-label="Satellite map source">
+              <option value="naip">USDA NAIP (free)</option>
+              <option value="esri">Esri World Imagery (sharper)</option>
+            </select>
+            <button type="button" class="linkish" id="esriSetup">Esri settings…</button>
+          </div>
+          <p class="hint small basenote" id="baseNote"></p>
+          <p class="hint small basenote" id="esriUse" hidden></p></li>
         <li><label class="check"><input type="checkbox" id="lyrCams" checked> Photo positions</label>
           <div class="legend" id="legend"></div></li>
       </ul>
@@ -456,6 +464,34 @@
   </form>
 </dialog>
 
+<!-- ===== Esri imagery ===== -->
+<dialog class="modal" id="esriDlg" aria-labelledby="esriTitle">
+  <form method="dialog" id="esriForm">
+    <header class="modalhead"><h2 id="esriTitle">Esri World Imagery</h2><button class="iconbtn sm" value="cancel" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <p class="hint">Sharper satellite imagery than NAIP (often 30 cm or better in the US), through your own free Esri account. Esri's free plan includes 2,000,000 map tiles a month; PlaneSite counts the tiles it uses and stops at the limit below, so there's never a charge.</p>
+    <ol class="esristeps">
+      <li>Sign up for a free <b>ArcGIS Location Platform</b> account at <button type="button" class="linkish" id="esriSite">location.arcgis.com</button>.</li>
+      <li>In its developer dashboard, create an <b>API key</b> with the <b>Basemaps</b> privilege.</li>
+      <li>Paste the key below. It's kept in this computer's password store, not in projects or settings files.</li>
+    </ol>
+    <label>API key<input type="password" id="esriKey" autocomplete="off" spellcheck="false" placeholder="Paste your Esri API key"></label>
+    <p class="hint small" id="esriKeyState"></p>
+    <label>Monthly limit on this computer (map tiles)<input type="number" id="esriLimit" min="1000" max="2000000" step="1000"></label>
+    <p class="hint small">The free 2,000,000 tiles are shared by every computer using the same Esri account. Keep the total of all computers' limits under 2,000,000; 1,000,000 here leaves room for a second computer. One tile covers about an acre at full detail, and imagery is kept with each project so it's only downloaded once.</p>
+    <div class="xyzinfo esriinfo">
+      <div><small>Used this month</small><b id="esriUsed">–</b></div>
+    </div>
+    <p class="form-error" id="esriErr" role="alert"></p>
+    <p class="p2ok" id="esriOk" role="status" hidden></p>
+    <div class="btnrow end">
+      <button class="ghost" type="button" id="esriRemove" hidden>Remove key</button>
+      <button class="ghost" type="button" id="esriTest">Test key</button>
+      <button class="ghost" value="cancel">Close</button>
+      <button class="primary" id="esriSave" value="save">Save</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- ===== snapshot ===== -->
 <dialog class="modal" id="snapDlg" aria-labelledby="snapTitle">
   <form method="dialog" id="snapForm">
@@ -485,7 +521,7 @@
       <label class="check"><input type="checkbox" id="snapAcres"> with acres</label>
       <label class="inline">Label size <select id="snapLabelSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
     </div>
-    <label class="check"><input type="checkbox" id="snapBase"> Satellite map behind <small class="muted">(USDA NAIP, needs internet the first time)</small></label>
+    <label class="check"><input type="checkbox" id="snapBase"> Satellite map behind <small class="muted" id="snapBaseSrc">(the one chosen in Layers; needs internet the first time)</small></label>
     <p class="hint small">Saved in the project's <b>exports › Snapshots</b> folder, with a world file so GIS software can place it.</p>
     <p class="form-error" id="snapErr" role="alert"></p>
     <p class="p2ok" id="snapOk" role="status" hidden></p>
