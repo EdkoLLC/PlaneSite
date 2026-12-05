@@ -1,9 +1,9 @@
 {
- "version": "2.0.16",
+ "version": "2.0.17",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.16.zip",
- "sha256": "7ebc840e37bfe66a922aafe6b95bda6f495b30456eda54abd1986aa036ef744e",
- "notes": "New: Snapshot image in the Export panel - a JPEG or PNG picture of the whole orthomosaic or the current view, with field boundaries, names and acres, and the satellite map behind if you like.",
+ "app_zip": "updates/planesite-app-2.0.17.zip",
+ "sha256": "dc054e8e8ad0321423d7fcdbc735962e12ca96fcc7ddd0288c52d9d14e1e2eca",
+ "notes": "Fix: a processed orthomosaic now shows at full sharpness with the satellite map turned on (slow satellite downloads were holding up the sharp map tiles).",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
