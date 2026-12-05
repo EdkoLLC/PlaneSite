@@ -83,6 +83,8 @@ class State:
         self.tile_local = threading.local()
         self.origin = None
         self.last_seen = 0.0
+        self.inflight = 0        # requests from the window being answered right now
+        self.inflight_lock = threading.Lock()
         # what the page last said about itself: "visible", "hidden" (a background tab or a covered
         # window, which browsers like Safari stop polling from) or "closed" (the page was closed)
         self.win_state = "visible"
@@ -1486,7 +1488,34 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _begin(self):
+        with S.inflight_lock:
+            S.inflight += 1
+
+    def _end(self):
+        with S.inflight_lock:
+            S.inflight -= 1
+        if S.last_seen:
+            # any request (map tiles, satellite images) shows the window is still there. On a slow
+            # connection the browser's few connections can all be waiting on satellite images, and
+            # the window's regular check-in queues behind them.
+            S.last_seen = time.time()
+
     def do_GET(self):
+        self._begin()
+        try:
+            self._do_get()
+        finally:
+            self._end()
+
+    def do_POST(self):
+        self._begin()
+        try:
+            self._do_post()
+        finally:
+            self._end()
+
+    def _do_get(self):
         try:
             u = urlparse(self.path)
             path = u.path
@@ -1560,7 +1589,7 @@ class Handler(BaseHTTPRequestHandler):
             except _GONE:
                 pass
 
-    def do_POST(self):
+    def _do_post(self):
         try:
             u = urlparse(self.path)
             body = json_body(self)
@@ -1985,14 +2014,20 @@ def lifetime_watch(srv, browser):
             _window_trace(browser, trace)
         except Exception:
             pass
+        if browser is not None and now - started < 30 and browser.poll() is not None:
+            # The browser we started quit straight away: it handed the window to a copy of
+            # Chrome / Edge that was already running, so its process tells us nothing.
+            print("%s window belongs to an already running browser - going by the window's check-ins"
+                  % time.strftime("%H:%M:%S"))
+            browser = None
         if now < grace_until:
             continue
         busy = (S.dir and S.running()) or (S.scan and not S.scan.get("finished")) \
             or (S.export and not S.export.get("finished")) \
             or (S.publish and S.publish.get("running")) \
             or updater.state.get("phase") in ("downloading", "installing", "restarting")
-        if busy:
-            continue
+        if busy or S.inflight > 0:
+            continue  # working, or the window is waiting on answers (e.g. slow satellite images)
         idle = time.time() - S.last_seen
         if browser is not None and browser.poll() is None:
             continue  # our app window is still open (possibly minimised)
@@ -2009,7 +2044,7 @@ def lifetime_watch(srv, browser):
         elif S.win_state == "closed":
             limit = 15
         else:
-            limit = 20 if browser is not None else 90
+            limit = 20 if browser is not None else 120
         if idle > limit:
             break
     print("%s No window open and nothing running - closing PlaneSite." % time.strftime("%H:%M:%S"))
