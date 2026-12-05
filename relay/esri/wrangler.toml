@@ -5,6 +5,9 @@ compatibility_date = "2025-06-01"
 [vars]
 # all PlaneSite installs together stop here each month (Esri's free plan: 2,000,000 basemap tiles)
 CAP = "1900000"
+# feedback emails come from this address (a domain with Cloudflare Email Routing on)
+MAIL_FROM = "feedback@himmeluav.com"
+# MAIL_TO (where feedback goes) is set in the dashboard, not here: this repository is public
 
 [[d1_databases]]
 binding = "DB"
@@ -12,3 +15,10 @@ database_name = "planesite-imagery"
 database_id = "3a83b49e-1ddf-46e1-9355-81a80186b77e"
 
 # The Esri key is a secret, never in this file:  wrangler secret put ESRI_KEY
+
+# Feedback email: Cloudflare Email Routing must be on for himmeluav.com and the destination address
+# verified there. The destination is set in the dashboard (Settings -> Bindings -> Send email, name
+# MAIL), not here.
+# [[send_email]]
+# name = "MAIL"
+# destination_address = "..."

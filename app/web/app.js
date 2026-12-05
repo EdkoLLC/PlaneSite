@@ -897,6 +897,48 @@ function drawBase() {
 // fetch the imagery around the job in the background (again when the fields change)
 function prefetchBase() { if ($("lyrBase").checked) api("/api/basemap/prefetch", { source: baseSource() }).catch(() => {}); }
 
+// ------------------------------------------------------------------ feedback
+async function openFeedback() {
+  setErr("fbErr", "");
+  const p = status && status.project;
+  $("fbProjWrap").hidden = !p;
+  let fb = null;
+  try { fb = await api("/api/feedback"); } catch (e) { /* fields stay empty */ }
+  if (fb) {
+    if (!$("fbName").value) $("fbName").value = fb.name || "";
+    if (!$("fbEmail").value) $("fbEmail").value = fb.email || "";
+  }
+  $("fbWaiting").hidden = !(fb && fb.waiting);
+  if (fb && fb.waiting)
+    $("fbWaiting").textContent = fb.waiting === 1 ? "1 earlier message is waiting for an internet connection."
+      : fb.waiting + " earlier messages are waiting for an internet connection.";
+  $("fbDlg").showModal();
+  $("fbMsg").focus();
+}
+$("btnFeedback").onclick = openFeedback;
+$("fbForm").onsubmit = async (ev) => {
+  if (ev.submitter && ev.submitter.value !== "send") return;
+  ev.preventDefault();
+  setErr("fbErr", "");
+  const msg = $("fbMsg").value.trim();
+  if (!msg) { setErr("fbErr", "Write a message first."); $("fbMsg").focus(); return; }
+  const email = $("fbEmail").value.trim();
+  if (email && !$("fbEmail").checkValidity()) { setErr("fbErr", "That email address doesn't look right (or leave it empty)."); return; }
+  $("fbSend").disabled = true;
+  try {
+    const r = await api("/api/feedback", { message: msg, name: $("fbName").value.trim(), email,
+                                           include_project: !$("fbProjWrap").hidden && $("fbProj").checked }, 45000);
+    $("fbMsg").value = "";
+    $("fbDlg").close();
+    toast(r.queued ? "No internet right now: your feedback will be sent the next time PlaneSite starts with a connection."
+                   : "Thanks! Your feedback was sent.", r.queued ? 7000 : 3500);
+  } catch (e) {
+    setErr("fbErr", e.name === "AbortError" ? "Sending took too long. Try again." : e.message);
+  } finally {
+    $("fbSend").disabled = false;
+  }
+};
+
 // ------------------------------------------------------------------ Esri settings
 async function openEsri() {
   setErr("esriErr", "");

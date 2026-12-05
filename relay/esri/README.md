@@ -6,7 +6,10 @@ allowance (2,000,000 basemap tiles a month), so there is never a charge.
 
 - `worker.js`: the relay. `GET /v1/block` serves up to 36 tiles per request and counts them first;
   `GET /v1/status` gives this month's count and the cap.
-- `schema.sql`: the D1 table holding the monthly count.
+- `POST /v1/feedback`: suggestions from PlaneSite's **Feedback** button. Each one is kept in the D1
+  table `feedback` (made on first use) and emailed through the `MAIL` binding when it is set up.
+  At most 6 an hour from one address and 200 a day in all.
+- `schema.sql`: the D1 tables (monthly count, feedback).
 - `wrangler.toml`: the Worker's settings. `CAP` is the monthly cap (1,900,000).
 
 The Esri key is a Worker secret (`ESRI_KEY`), set in the Cloudflare dashboard or with
@@ -14,3 +17,15 @@ The Esri key is a Worker secret (`ESRI_KEY`), set in the Cloudflare dashboard or
 
 PlaneSite finds the relay through `updates/services.json` (`esri_relay`), so the address can change
 without a new PlaneSite release.
+
+## Feedback email (one-time setup in the Cloudflare dashboard)
+
+1. **Email → Email Routing** on `himmeluav.com`: turn it on (Cloudflare adds the mail records) and
+   add the address feedback should go to under **Destination addresses**; click the link in the
+   verification email Cloudflare sends there.
+2. Worker **planesite-imagery → Settings → Variables and Secrets**: add `MAIL_TO` = that address
+   (it is kept out of this public repository). `MAIL_FROM` (`feedback@himmeluav.com`) is in
+   `wrangler.toml`.
+3. Worker **Settings → Bindings → Add → Send email**: name `MAIL`, destination = the same address.
+
+Until then feedback is still kept in D1 (`SELECT * FROM feedback ORDER BY ts DESC` in the D1 console).

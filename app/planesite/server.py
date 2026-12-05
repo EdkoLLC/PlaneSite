@@ -1091,6 +1091,8 @@ def esri_setup():
         try:
             esri.relay_url()              # where Edko's imagery relay is (services.json)
             esri.clean_cache(force=True)  # drop Esri imagery past its keeping time
+            from . import feedback
+            feedback.flush()              # feedback written while offline
         except Exception:
             pass
     threading.Thread(target=warm, daemon=True).start()
@@ -1725,6 +1727,10 @@ class Handler(BaseHTTPRequestHandler):
                     "running": S.running() if S.dir else False, "progress": progress_state(),
                     "scan": S.scan, "export": S.export, "platform": sys.platform,
                     "update": dict(updater.state), "esri": esri_status()}
+        if path == "/api/feedback":
+            from . import feedback
+            fb = S.cfg.get("feedback") or {}
+            return {"name": fb.get("name", ""), "email": fb.get("email", ""), "waiting": feedback.waiting()}
         if path == "/api/publish/status":
             return publish_status({"dest": (q.get("dest") or ["github"])[0]})
         if path == "/api/xyz/settings":
@@ -1861,6 +1867,19 @@ class Handler(BaseHTTPRequestHandler):
                 S.save_cfg()
                 esri_setup()
             return esri.status()
+        if path == "/api/feedback":
+            from . import feedback
+            ctx = ""
+            if b.get("include_project") and S.proj:
+                ctx = "project: %s" % S.proj.get("name", "")
+            try:
+                out = feedback.send(b.get("message"), b.get("name"), b.get("email"), ctx)
+            except feedback.FeedbackError as e:
+                raise ApiError(str(e))
+            S.cfg["feedback"] = {"name": (b.get("name") or "").strip()[:100],
+                                 "email": (b.get("email") or "").strip()[:200]}
+            S.save_cfg()
+            return out
         if path == "/api/esri/test":
             from . import esri
             if esri.key():
