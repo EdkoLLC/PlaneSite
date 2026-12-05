@@ -769,11 +769,15 @@ def _run(project_dir, prog):
             thumbs = list(ex.map(load_thumb, cams))
         from .ortho import compute_gains
         spacing = max(2.0, float(np.median([2 * hs for hs in half_short[ia]])) / 14.0)
-        gains, view, colour_stats = compute_gains(cams, thumbs, dsm, (ox0, oy0, ox1, oy1), spacing, log,
-                                                  times=[meta[c["idx"]].get("time") for c in cams])
-        for c, gn, vw in zip(cams, gains, view):
+        gains, view, colour_stats, level = compute_gains(cams, thumbs, dsm, (ox0, oy0, ox1, oy1), spacing, log,
+                                                         times=[meta[c["idx"]].get("time") for c in cams])
+        if not settings.get("seam_levelling", True):
+            level = None
+        for i, (c, gn, vw) in enumerate(zip(cams, gains, view)):
             c["gain"] = tuple(float(x) for x in gn)
             c["view"] = vw.tolist()   # this flight's viewing-angle correction (sun angle, vignetting)
+            if level is not None:
+                c["level"] = level[i].astype(np.float16)   # brightness levelling across the photo
         del thumbs
 
     # save reconstruction

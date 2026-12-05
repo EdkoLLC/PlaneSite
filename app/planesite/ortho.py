@@ -152,6 +152,7 @@ def compute_gains(cams, thumbs, dsm, bounds, spacing, log=None, times=None):
     samp_img = []
     samp_val = []
     samp_f = []
+    samp_uv = []
     for ci, cam in enumerate(cams):
         th = thumbs[ci]
         if th is None:
@@ -181,18 +182,20 @@ def compute_gains(cams, thumbs, dsm, bounds, spacing, log=None, times=None):
         samp_img.append(np.full(good.sum(), ci))
         samp_val.append(np.log(val[good]))
         samp_f.append(view_features(P[idx[ok][good]], cam, u[ok][good], v[ok][good]))
+        samp_uv.append(np.c_[u[ok][good] / W, v[ok][good] / H].astype(np.float32))
     n = len(cams)
     gains = np.ones((n, 3))
     seg, nseg = flight_segments(times if times is not None else [None] * n)
     view = np.zeros((nseg, 3, N_VIEW))
     if not samp_pt:
-        return gains, view[seg], None
+        return gains, view[seg], None, None
     sp_pt = np.concatenate(samp_pt)
     sp_img = np.concatenate(samp_img)
     sp_val = np.concatenate(samp_val)
     sp_f = np.concatenate(samp_f)
+    sp_uv = np.concatenate(samp_uv)
     o = np.argsort(sp_pt, kind="stable")
-    sp_pt, sp_img, sp_val, sp_f = sp_pt[o], sp_img[o], sp_val[o], sp_f[o]
+    sp_pt, sp_img, sp_val, sp_f, sp_uv = sp_pt[o], sp_img[o], sp_val[o], sp_f[o], sp_uv[o]
     # build pairs: each sample vs the next few samples of the same point
     ia = []
     ib = []
@@ -205,13 +208,15 @@ def compute_gains(cams, thumbs, dsm, bounds, spacing, log=None, times=None):
     ia = np.concatenate(ia)
     ib = np.concatenate(ib)
     if len(ia) < 10:
-        return gains, view[seg], None
+        return gains, view[seg], None, None
     per_img = 2.0 * len(ia) / max(n, 1)          # pair constraints touching an average photo
     lam = math.sqrt(0.01 * per_img)              # pull towards no change: damps slow drift only
     lam_v = math.sqrt(1e-3 * len(ia) / nseg)     # light ridge on each flight's view model
     nv = nseg * N_VIEW
     sa, sb = seg[sp_img[ia]], seg[sp_img[ib]]
     corrected = np.empty((len(sp_val), 3))
+    logc = np.empty((len(sp_val), 3), np.float32)
+    graw = np.zeros((n, 3))
     centres = np.array([c["C"][:2] for c in cams], np.float64)
     foot = float(np.median([max(c["bbox"][2] - c["bbox"][0], c["bbox"][3] - c["bbox"][1]) for c in cams]))
     smooth_r = 2.0 * foot
@@ -246,6 +251,8 @@ def compute_gains(cams, thumbs, dsm, bounds, spacing, log=None, times=None):
         gains[:, ch] = np.exp(g)
         view[:, ch] = vw
         corrected[:, ch] = np.exp(sp_val[:, ch] + corr)
+        logc[:, ch] = sp_val[:, ch] + corr
+        graw[:, ch] = g
     gains = np.clip(gains, 0.6, 1.6)
     if log:
         lg = np.log(gains)
@@ -256,7 +263,98 @@ def compute_gains(cams, thumbs, dsm, bounds, spacing, log=None, times=None):
                " ".join("%+.3f" % x for x in view[0, 0])))
     lum = corrected @ np.array([0.299, 0.587, 0.114])
     stats = {"median_lum": float(np.median(lum)), "p5": float(np.percentile(lum, 5)), "p95": float(np.percentile(lum, 95))}
-    return gains, view[seg], stats
+    try:
+        # as the renderer will draw them: with the gains after clipping
+        logc += (np.log(gains) - graw)[sp_img].astype(np.float32)
+        level = seam_levels(n, sp_pt, sp_img, sp_uv, logc, log=log)
+    except Exception as e:     # never lose the mosaic over this
+        if log:
+            log("Seam levelling: skipped (%s: %s)" % (type(e).__name__, e))
+        level = None
+    return gains, view[seg], stats, level
+
+
+LEVEL_GRID = (12, 16)    # rows, columns of each photo's brightness-levelling grid (about 5 m cells)
+LEVEL_MAX = 0.25         # largest levelling change, in log brightness (about +-28 %)
+LEVEL_SIGMA = 0.8        # smoothing of the grid, in cells
+LEVEL_SHRINK = 0.5       # cells with little evidence lean towards no change
+
+
+def seam_levels(n, sp_pt, sp_img, sp_uv, logc, log=None):
+    """Seam levelling: a smooth brightness correction across each photo (LEVEL_GRID cells in the
+    photo's own frame, log RGB) that brings it to what all the photos seeing the same ground agree
+    on. The exposure gains make each photo right on average, but turf and water look lighter or
+    darker with the viewing angle across a photo, so neighbouring photos still differ near their
+    edges and the mosaic shows their outlines as blocks. Levelling is smooth (about a cell wide),
+    so it only moves gentle brightness and never texture; the detail still comes from one photo.
+    sp_pt must be sorted. Returns float32 (n, gh, gw, 3) or None."""
+    gh, gw = LEVEL_GRID
+    lc = logc
+    u, v = sp_uv[:, 0], sp_uv[:, 1]
+    # trust samples near a photo's edge less (vignetting, lens edge, most oblique view)
+    edge = np.minimum.reduce([u, 1 - u, v, 1 - v]) / 0.12
+    wt = 0.05 + 0.95 * _smoothstep(edge)
+    npt = int(sp_pt.max()) + 1
+    cnt = np.bincount(sp_pt, minlength=npt)
+    multi = cnt[sp_pt] >= 2
+    keep = multi.copy()
+    cons = np.zeros((npt, 3), np.float32)
+    for it in range(2):
+        wk = np.where(keep, wt, 0.0)
+        ws = np.bincount(sp_pt, weights=wk, minlength=npt)
+        for ch in range(3):
+            cons[:, ch] = np.bincount(sp_pt, weights=wk * lc[:, ch], minlength=npt) / np.maximum(ws, 1e-9)
+        dev = np.abs(lc - cons[sp_pt]).max(1)
+        keep = multi & (dev < 0.2)        # moving cars, sun glint on water: left out of the consensus
+        # need at least two views left at a point
+        keep &= np.bincount(sp_pt, weights=keep.astype(np.float64), minlength=npt)[sp_pt] >= 2
+    use = keep
+    if use.sum() < 50:
+        return None
+    delta = cons[sp_pt] - lc                      # what each sample needs to match the consensus
+    cj = np.minimum((u * gw).astype(np.int64), gw - 1)
+    cy = np.minimum((v * gh).astype(np.int64), gh - 1)
+    cell = (sp_img * gh + cy) * gw + cj
+    tot = n * gh * gw
+    wu = np.where(use, wt, 0.0)
+    den = np.bincount(cell, weights=wu, minlength=tot).reshape(n, gh, gw)
+    level = np.zeros((n, gh, gw, 3), np.float32)
+    k = LEVEL_SHRINK
+    for ch in range(3):
+        num = np.bincount(cell, weights=wu * delta[:, ch], minlength=tot).reshape(n, gh, gw)
+        for ci in range(n):
+            if den[ci].max() <= 0:
+                continue
+            a = cv2.GaussianBlur(num[ci], (0, 0), LEVEL_SIGMA, borderType=cv2.BORDER_REPLICATE)
+            b = cv2.GaussianBlur(den[ci], (0, 0), LEVEL_SIGMA, borderType=cv2.BORDER_REPLICATE)
+            level[ci, :, :, ch] = a / (b + k / (gh * gw))
+    level = np.clip(level, -LEVEL_MAX, LEVEL_MAX)
+    if log:
+        before = np.abs(delta[use]).mean()
+        after = np.abs(delta[use] - level[sp_img[use], cy[use], cj[use]]).mean()
+        log("Seam levelling: brightness difference between overlapping photos %.1f%% -> %.1f%% "
+            "(typical correction %.1f%%, largest %.0f%%)"
+            % (100 * before, 100 * after, 100 * float(np.median(np.abs(level[den > 0]))),
+               100 * float(np.abs(level).max())))
+    return level
+
+
+def level_factor(level, u, v, W, H):
+    """Per-channel (R, G, B) brightness factor of a photo's levelling grid at its pixels (u, v):
+    bilinear between cell centres."""
+    gh, gw = level.shape[:2]
+    fx = np.clip(u / W * gw - 0.5, 0, gw - 1)
+    fy = np.clip(v / H * gh - 0.5, 0, gh - 1)
+    x0 = np.minimum(fx.astype(np.int64), gw - 2) if gw > 1 else np.zeros(len(fx), np.int64)
+    y0 = np.minimum(fy.astype(np.int64), gh - 2) if gh > 1 else np.zeros(len(fy), np.int64)
+    ax = (fx - x0)[:, None]
+    ay = (fy - y0)[:, None]
+    L = np.asarray(level, np.float32)
+    x1 = np.minimum(x0 + 1, gw - 1)
+    y1 = np.minimum(y0 + 1, gh - 1)
+    val = (L[y0, x0] * (1 - ax) * (1 - ay) + L[y0, x1] * ax * (1 - ay)
+           + L[y1, x0] * (1 - ax) * ay + L[y1, x1] * ax * ay)
+    return np.exp(val)
 
 
 # ----------------------------------------------------------------------------- rendering
@@ -401,6 +499,11 @@ def item_weights(plan, a, ci, win):
         il = idx[live]
         F = view_features(plan["P"][il], cam, plan["U"][a][il].astype(np.float64), plan["V"][a][il].astype(np.float64))
         corr[live] *= view_correction(view, F)
+    level = cam.get("level")
+    if level is not None and live.any():
+        il = idx[live]
+        corr[live] *= level_factor(level, plan["U"][a][il].astype(np.float64), plan["V"][a][il].astype(np.float64),
+                                   cam["W"], cam["H"])
     out = np.empty((wa.size, 4), np.float32)
     out[:, 0] = wa * corr[:, 2]
     out[:, 1] = wa * corr[:, 1]
