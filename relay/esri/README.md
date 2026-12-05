@@ -6,7 +6,7 @@ allowance (2,000,000 basemap tiles a month), so there is never a charge.
 
 - `worker.js`: the relay. `GET /v1/block` serves up to 36 tiles per request and counts them first;
   `GET /v1/status` gives this month's count and the cap.
-- `POST /v1/feedback`: suggestions from PlaneSite's **Feedback** button. Each one is kept in the D1
+- `POST /v1/feedback`: suggestions from PlaneSite's **Feedback** button, with up to 8 attached files (12 MB in all; screenshots, the project's diagnostics). Each message is kept in the D1
   table `feedback` (made on first use) and emailed through the `MAIL` binding when it is set up.
   At most 6 an hour from one address and 200 a day in all.
 - `schema.sql`: the D1 tables (monthly count, feedback).

@@ -603,3 +603,10 @@ dialog.modal .bar { margin: 4px 0 12px; }
 .fbrow { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .fbrow small { color: var(--ink-3, var(--ink-2)); font-weight: 400; }
 @media (max-width: 560px) { .fbrow { grid-template-columns: 1fr; } }
+.fbfiles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 4px; }
+.fbfiles .hint { margin: 0; color: var(--ink-3); }
+.fblist { list-style: none; margin: 4px 0 8px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-s); }
+.fblist li { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; font-size: 13px; }
+.fblist li + li { border-top: 1px solid var(--line); }
+.fblist li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fblist li small { color: var(--ink-3); flex: none; }
