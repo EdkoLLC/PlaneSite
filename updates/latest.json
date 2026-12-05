@@ -1,10 +1,10 @@
 {
- "version": "2.0.12",
+ "version": "2.0.13",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.12.zip",
- "sha256": "c49602ea7bd1f557ee2abec5d47626cebcd66f0be927c97777ef83537d7e9d88",
- "notes": "Acres to Excel: just each area and its acres, with a total (no obstacle columns).",
- "date": "2026-11-11",
+ "app_zip": "updates/planesite-app-2.0.13.zip",
+ "sha256": "3a4a776242b2950019b755502b36cba1a6141ada2a441606270f7f208f4952cf",
+ "notes": "Fixes PlaneSite closing by itself ('Lost contact with PlaneSite') on computers with a slow internet connection while the satellite map loads.",
+ "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
 }
