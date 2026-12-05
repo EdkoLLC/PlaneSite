@@ -275,9 +275,23 @@ def compute_gains(cams, thumbs, dsm, bounds, spacing, log=None, times=None):
 
 
 LEVEL_GRID = (12, 16)    # rows, columns of each photo's brightness-levelling grid (about 5 m cells)
-LEVEL_MAX = 0.25         # largest levelling change, in log brightness (about +-28 %)
+LEVEL_MAX = 0.4          # largest levelling change, in log brightness (about +-50 %: cloud shadows)
 LEVEL_SIGMA = 0.8        # smoothing of the grid, in cells
 LEVEL_SHRINK = 0.5       # cells with little evidence lean towards no change
+
+
+def _cell_median(cell, val, tot):
+    """Median of val within each cell id (0..tot-1); 0 for empty cells."""
+    out = np.zeros(tot, np.float64)
+    if not len(cell):
+        return out
+    o = np.lexsort((val, cell))
+    c, v = cell[o], val[o]
+    cnt = np.bincount(c, minlength=tot)
+    start = np.cumsum(cnt) - cnt
+    has = cnt > 0
+    out[has] = v[start[has] + cnt[has] // 2]
+    return out
 
 
 def seam_levels(n, sp_pt, sp_img, sp_uv, logc, log=None):
@@ -308,27 +322,37 @@ def seam_levels(n, sp_pt, sp_img, sp_uv, logc, log=None):
         keep = multi & (dev < 0.2)        # moving cars, sun glint on water: left out of the consensus
         # need at least two views left at a point
         keep &= np.bincount(sp_pt, weights=keep.astype(np.float64), minlength=npt)[sp_pt] >= 2
-    use = keep
-    if use.sum() < 50:
+    # the consensus is built from the views that agree; the photo being levelled is compared with it
+    # wherever the consensus stands, even where the photo itself was left out of it. A photo that
+    # caught a passing cloud shadow is 20-40 % darker than every other view of that ground: leaving
+    # those samples out would leave exactly the patch that most needs levelling uncorrected.
+    have = np.bincount(sp_pt, weights=keep.astype(np.float64), minlength=npt)[sp_pt] >= 2
+    if have.sum() < 50:
         return None
     delta = cons[sp_pt] - lc                      # what each sample needs to match the consensus
     cj = np.minimum((u * gw).astype(np.int64), gw - 1)
     cy = np.minimum((v * gh).astype(np.int64), gh - 1)
     cell = (sp_img * gh + cy) * gw + cj
     tot = n * gh * gw
-    wu = np.where(use, wt, 0.0)
-    den = np.bincount(cell, weights=wu, minlength=tot).reshape(n, gh, gw)
-    level = np.zeros((n, gh, gw, 3), np.float32)
+    # outliers (a car, glint on water) judged against the photo's own local difference, not against
+    # zero: the median of each grid cell, and then the smooth fit itself
+    ref = _cell_median(cell[have], delta[have].mean(1), tot)[cell]
+    use = have & (np.abs(delta.mean(1) - ref) < 0.15)
     k = LEVEL_SHRINK
-    for ch in range(3):
-        num = np.bincount(cell, weights=wu * delta[:, ch], minlength=tot).reshape(n, gh, gw)
-        for ci in range(n):
-            if den[ci].max() <= 0:
-                continue
-            a = cv2.GaussianBlur(num[ci], (0, 0), LEVEL_SIGMA, borderType=cv2.BORDER_REPLICATE)
-            b = cv2.GaussianBlur(den[ci], (0, 0), LEVEL_SIGMA, borderType=cv2.BORDER_REPLICATE)
-            level[ci, :, :, ch] = a / (b + k / (gh * gw))
-    level = np.clip(level, -LEVEL_MAX, LEVEL_MAX)
+    for it in range(2):
+        wu = np.where(use, wt, 0.0)
+        den = np.bincount(cell, weights=wu, minlength=tot).reshape(n, gh, gw)
+        level = np.zeros((n, gh, gw, 3), np.float32)
+        for ch in range(3):
+            num = np.bincount(cell, weights=wu * delta[:, ch], minlength=tot).reshape(n, gh, gw)
+            for ci in np.flatnonzero(den.reshape(n, -1).max(1) > 0):
+                a = cv2.GaussianBlur(num[ci], (0, 0), LEVEL_SIGMA, borderType=cv2.BORDER_REPLICATE)
+                b = cv2.GaussianBlur(den[ci], (0, 0), LEVEL_SIGMA, borderType=cv2.BORDER_REPLICATE)
+                level[ci, :, :, ch] = a / (b + k / (gh * gw))
+        level = np.clip(level, -LEVEL_MAX, LEVEL_MAX)
+        if it == 0:
+            res = np.abs(delta - level[sp_img, cy, cj]).max(1)
+            use = have & (res < 0.15)
     if log:
         before = np.abs(delta[use]).mean()
         after = np.abs(delta[use] - level[sp_img[use], cy[use], cj[use]]).mean()
