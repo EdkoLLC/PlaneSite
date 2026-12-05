@@ -16,9 +16,7 @@ database_id = "3a83b49e-1ddf-46e1-9355-81a80186b77e"
 
 # The Esri key is a secret, never in this file:  wrangler secret put ESRI_KEY
 
-# Feedback email: Cloudflare Email Routing must be on for himmeluav.com and the destination address
-# verified there. The destination is set in the dashboard (Settings -> Bindings -> Send email, name
-# MAIL), not here.
-# [[send_email]]
-# name = "MAIL"
-# destination_address = "..."
+# Feedback email (Cloudflare Email Service binding). Email Routing is on for himmeluav.com and the
+# destination is verified there; MAIL_TO is set in the dashboard, not here (public repository).
+[[send_email]]
+name = "MAIL"

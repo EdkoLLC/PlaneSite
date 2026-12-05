@@ -18,14 +18,14 @@ The Esri key is a Worker secret (`ESRI_KEY`), set in the Cloudflare dashboard or
 PlaneSite finds the relay through `updates/services.json` (`esri_relay`), so the address can change
 without a new PlaneSite release.
 
-## Feedback email (one-time setup in the Cloudflare dashboard)
+## Feedback email (set up 2026-12-05)
 
-1. **Email → Email Routing** on `himmeluav.com`: turn it on (Cloudflare adds the mail records) and
-   add the address feedback should go to under **Destination addresses**; click the link in the
-   verification email Cloudflare sends there.
-2. Worker **planesite-imagery → Settings → Variables and Secrets**: add `MAIL_TO` = that address
-   (it is kept out of this public repository). `MAIL_FROM` (`feedback@himmeluav.com`) is in
-   `wrangler.toml`.
-3. Worker **Settings → Bindings → Add → Send email**: name `MAIL`, destination = the same address.
+- **Email Routing** is on for `himmeluav.com` (Cloudflare added its MX, SPF and DKIM records), and
+  the destination address is verified under **Email Routing → Destination addresses**.
+- Worker variables (dashboard): `MAIL_FROM` = `feedback@himmeluav.com`, `MAIL_TO` = the destination
+  (kept out of this public repository).
+- Worker binding: **Email Service**, name `MAIL`.
+- To send feedback somewhere else: add and verify the new address under Destination addresses, then
+  change `MAIL_TO`.
 
-Until then feedback is still kept in D1 (`SELECT * FROM feedback ORDER BY ts DESC` in the D1 console).
+Every message is also kept in D1 (`SELECT * FROM feedback ORDER BY ts DESC` in the D1 console).
