@@ -53,13 +53,13 @@ def _ortho(path, extent, s, w, h):
     return rgb, mask
 
 
-def _basemap(cache_dir, origin, r0, extent, s, w, h, max_tiles=600):
+def _basemap(cache_dir, origin, r0, extent, s, w, h, max_tiles=600, source="naip"):
     """Satellite map (RGB uint8, mask) over the extent from the window's base-map tiles (fetched
     and kept with the project like the window does). None when it can't be had."""
     from . import basemap as B
     epsg, oe, on = origin
     z = int(round(math.log2(r0 / s)))
-    z = max(-4, min(7, z))
+    z = max(-4, min(8 if source == "esri" else 7, z))
     while True:
         m = B.TILE * r0 / 2.0 ** z              # metres per tile
         tx0 = int(math.floor((extent[0] - oe) / m))
@@ -79,12 +79,12 @@ def _basemap(cache_dir, origin, r0, extent, s, w, h, max_tiles=600):
     for ty in range(ty0, ty1 + 1):
         for tx in range(tx0, tx1 + 1):
             if failed or time.time() > t_end:
-                res = B.cached_tile(cache_dir, z, tx, ty, origin)   # only what's already on disk
+                res = B.cached_tile(cache_dir, z, tx, ty, origin, source)   # only what's already on disk
             else:
-                res = B.tile(cache_dir, z, tx, ty, origin, r0)
-                if res == B.ERROR:
+                res = B.tile(cache_dir, z, tx, ty, origin, r0, source)
+                if res in (B.ERROR, B.OVER):
                     failed = True             # no internet / service down: don't wait on every tile
-            if not res or res == B.ERROR:
+            if not res or res in (B.ERROR, B.OVER):
                 continue
             img = cv2.imdecode(np.frombuffer(res[0], np.uint8), cv2.IMREAD_UNCHANGED)
             if img is None:
@@ -227,7 +227,8 @@ def make(path, extent, long_px, fmt="jpeg", ortho_path=None, native_gsd=None, ar
     used_base = False
     if basemap:
         try:
-            bm = _basemap(basemap[0], basemap[1], basemap[2], extent, s, w, h)
+            bm = _basemap(basemap[0], basemap[1], basemap[2], extent, s, w, h,
+                          source=basemap[3] if len(basemap) > 3 else "naip")
         except Exception:
             bm = None
         if bm is not None:

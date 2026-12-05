@@ -32,6 +32,7 @@ _block_locks = {}
 _block_locks_lock = threading.Lock()
 ERROR = "error"
 PENDING = "pending"
+OVER = "over"          # Esri: this month's tile limit reached, or no key
 _pending = {}
 _pending_lock = threading.Lock()
 
@@ -49,6 +50,13 @@ def tile_bounds(z, x, y, origin, r0):
     return e0 + x * m, n0 - (y + 1) * m, e0 + (x + 1) * m, n0 - y * m
 
 
+def _dir(cache_dir, origin, z, source="naip"):
+    """Where a level's tiles are kept: NAIP as before 2.0.18, other sources in their own folder."""
+    epsg, e0, n0 = origin
+    base = cache_dir if source == "naip" else os.path.join(cache_dir, source)
+    return os.path.join(base, "%d_%d_%d" % (epsg, e0, n0), str(z))
+
+
 def _cached(d, x, y):
     """(bytes, type) / None (no imagery there) / False (not fetched yet)."""
     for ext, ctype in ((".jpg", "image/jpeg"), (".png", "image/png"), (".none", None)):
@@ -61,22 +69,20 @@ def _cached(d, x, y):
     return False
 
 
-def cached_tile(cache_dir, z, x, y, origin):
+def cached_tile(cache_dir, z, x, y, origin, source="naip"):
     """A base-map tile only if it's already on disk: (bytes, type), or None."""
-    epsg, e0, n0 = origin
-    hit = _cached(os.path.join(cache_dir, "%d_%d_%d" % (epsg, e0, n0), str(z)), x, y)
+    hit = _cached(_dir(cache_dir, origin, z, source), x, y)
     return hit or None
 
 
-def tile(cache_dir, z, x, y, origin, r0):
+def tile(cache_dir, z, x, y, origin, r0, source="naip"):
     """(bytes, content type) of one base-map tile, None where there's no imagery, or ERROR when the
     image service couldn't be reached (the window tries again).
 
     The image service takes about as long for a 1024 px image as for a 256 px one, so tiles are
     fetched in blocks of 4 x 4: the first tile of a block asked for fetches all 16, and the others
     come from disk."""
-    epsg, e0, n0 = origin
-    d = os.path.join(cache_dir, "%d_%d_%d" % (epsg, e0, n0), str(z))
+    d = _dir(cache_dir, origin, z, source)
     hit = _cached(d, x, y)
     if hit is not False:
         return hit
@@ -88,7 +94,10 @@ def tile(cache_dir, z, x, y, origin, r0):
         hit = _cached(d, x, y)            # another request may have fetched the block meanwhile
         if hit is not False:
             return hit
-        if not _fetch_block(d, z, bx, by, origin, r0):
+        ok = _fetch_esri_block(d, z, bx, by, origin, r0) if source == "esri" else _fetch_block(d, z, bx, by, origin, r0)
+        if ok == OVER:
+            return OVER
+        if not ok:
             return ERROR
     with _block_locks_lock:
         _block_locks.pop(key, None)
@@ -96,13 +105,12 @@ def tile(cache_dir, z, x, y, origin, r0):
     return None if hit is False else hit
 
 
-def tile_nowait(cache_dir, z, x, y, origin, r0, wait=1.0):
+def tile_nowait(cache_dir, z, x, y, origin, r0, wait=1.0, source="naip"):
     """Like tile(), but never keeps the caller waiting on the image service for more than `wait`
     seconds: an uncached tile's block is fetched in the background and PENDING is returned, and the
     window asks again a moment later. A browser only opens a few connections to PlaneSite, and
     slow satellite tiles holding them made the orthomosaic's sharp tiles wait in line."""
-    epsg, e0, n0 = origin
-    d = os.path.join(cache_dir, "%d_%d_%d" % (epsg, e0, n0), str(z))
+    d = _dir(cache_dir, origin, z, source)
     hit = _cached(d, x, y)
     if hit is not False:
         return hit
@@ -115,7 +123,7 @@ def tile_nowait(cache_dir, z, x, y, origin, r0, wait=1.0):
 
             def run():
                 try:
-                    job["res"] = tile(cache_dir, z, x, y, origin, r0)
+                    job["res"] = tile(cache_dir, z, x, y, origin, r0, source)
                 except Exception:
                     job["res"] = ERROR
                 finally:
@@ -128,19 +136,19 @@ def tile_nowait(cache_dir, z, x, y, origin, r0, wait=1.0):
     hit = _cached(d, x, y)
     if hit is not False:
         return hit
-    return ERROR if job["res"] == ERROR else None
+    return job["res"] if job["res"] in (ERROR, OVER) else None
 
 
 _PF = {"key": None}
 
 
-def prefetch(cache_dir, origin, r0, box, zmin=-2, zmax=7, limit=160):
+def prefetch(cache_dir, origin, r0, box, zmin=-2, zmax=7, limit=160, source="naip"):
     """Fetch the imagery around the job in the background, coarse levels first, so panning and
     zooming there shows tiles from disk. box: (left, bottom, right, top) in map metres from the
     origin. Two requests at a time, so what's on screen still comes first. Stops when another job
     is opened or the area changes."""
     from concurrent.futures import ThreadPoolExecutor
-    key = (cache_dir, tuple(origin), tuple(round(v) for v in box))
+    key = (cache_dir, source, tuple(origin), tuple(round(v) for v in box))
     if _PF["key"] == key:
         return 0
     _PF["key"] = key
@@ -160,7 +168,8 @@ def prefetch(cache_dir, origin, r0, box, zmin=-2, zmax=7, limit=160):
             return
         z, x, y = job
         try:
-            tile(cache_dir, z, x, y, origin, r0)       # fetches (or finds) the whole block
+            if tile(cache_dir, z, x, y, origin, r0, source) == OVER:
+                _PF["key"] = None                         # stop: out of Esri tiles this month
         except Exception:
             pass
 
@@ -202,6 +211,35 @@ def _fetch_block(d, z, bx, by, origin, r0):
         return False
     if im.shape[0] != n or im.shape[1] != n:
         im = np.array(Image.fromarray(im).resize((n, n)))
+    _save_block(d, bx, by, im)
+    return True
+
+
+def _fetch_esri_block(d, z, bx, by, origin, r0):
+    """Esri World Imagery for one block (reprojected to the job's frame, esri.py). OVER when this
+    month's tile limit is reached or there's no key."""
+    import numpy as np
+    from . import esri
+    xmin, _, _, ymax = tile_bounds(z, bx, by, origin, r0)
+    _, ymin, xmax, _ = tile_bounds(z, bx + BLOCK - 1, by + BLOCK - 1, origin, r0)
+    try:
+        with _slots:
+            im = esri.block_rgba(xmin, ymin, xmax, ymax, TILE * BLOCK, origin[0])
+    except (esri.OverBudget, esri.NoKey):
+        return OVER
+    except Exception:
+        return False
+    if im is None:
+        im = np.zeros((TILE * BLOCK, TILE * BLOCK, 4), np.uint8)       # Esri has nothing here
+    _save_block(d, bx, by, im)
+    return True
+
+
+def _save_block(d, bx, by, im):
+    """Cut a block (RGBA, BLOCK x BLOCK tiles) into tile files: JPEG where full, PNG at the edge of
+    the imagery, an empty marker where there's none."""
+    import io
+    from PIL import Image
     os.makedirs(d, exist_ok=True)
     for j in range(BLOCK):
         for i in range(BLOCK):

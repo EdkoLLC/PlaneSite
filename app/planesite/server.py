@@ -676,7 +676,8 @@ def make_snapshot(b):
         res = snapshot.make(path, ext, int(b.get("long_px") or 2000), fmt=fmt, ortho_path=op, native_gsd=gsd,
                             areas=areas, labels=bool(b.get("labels")), acres=bool(b.get("acres")),
                             label_size=b.get("label_size") or "small",
-                            basemap=(L.basemap_dir(S.dir), S.origin, R0) if base else None, crs_wkt=crs_wkt)
+                            basemap=(L.basemap_dir(S.dir), S.origin, R0, base_source(b.get("base_source")))
+                            if base else None, crs_wkt=crs_wkt)
     except PermissionError:
         raise ApiError("That picture is open in another program. Close it there and export again.")
     try:
@@ -1061,7 +1062,29 @@ def export_worker(ids, out_dir, compression, scale=1.0, overviews=True, whole=Fa
         S.export.update(finished=True, error=str(e))
 
 
-def basemap_prefetch():
+def base_source(v):
+    """'esri' when asked for and usable (a key, tiles left this month), else 'naip'."""
+    if v == "esri":
+        from . import esri
+        if esri.available():
+            return "esri"
+    return "naip"
+
+
+def esri_status():
+    try:
+        from . import esri
+        return esri.status()
+    except Exception:
+        return None
+
+
+def esri_setup():
+    from . import esri
+    esri.configure(limit=(S.cfg.get("esri") or {}).get("limit", esri.DEFAULT_LIMIT))
+
+
+def basemap_prefetch(source="naip"):
     """Start fetching the satellite map around the job: its fields, the orthomosaic or the photos
     (or the planned spot), with a wide margin."""
     from . import basemap
@@ -1093,7 +1116,10 @@ def basemap_prefetch():
     cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
     half = max(1000.0, 0.75 * max(max(xs) - min(xs), max(ys) - min(ys)))
     box = (cx - half, cy - half, cx + half, cy + half)
-    return {"blocks": basemap.prefetch(L.basemap_dir(S.dir), S.origin, R0, box)}
+    src = base_source(source)
+    # Esri tiles count against the monthly allowance: fetch ahead only the overview levels
+    return {"blocks": basemap.prefetch(L.basemap_dir(S.dir), S.origin, R0, box, source=src,
+                                       zmax=6 if src == "esri" else 7, limit=100 if src == "esri" else 160)}
 
 
 # ------------------------------------------------------------------- publish map tiles
@@ -1615,8 +1641,9 @@ class Handler(BaseHTTPRequestHandler):
                 res = None
                 if S.dir and S.origin:
                     res = basemap.tile_nowait(L.basemap_dir(S.dir), int(m.group(1)), int(m.group(2)),
-                                              int(m.group(3)), S.origin, R0)
-                if res in (basemap.ERROR, basemap.PENDING):
+                                              int(m.group(3)), S.origin, R0,
+                                              source=base_source((q.get("s") or ["naip"])[0]))
+                if res in (basemap.ERROR, basemap.PENDING, basemap.OVER):
                     # still downloading, or the image service couldn't be reached: the window asks
                     # again shortly (it never waits here, so the orthomosaic's tiles aren't held up)
                     return self._send(503, b"", "text/plain", {"Cache-Control": "no-store", "Retry-After": "2"})
@@ -1685,7 +1712,7 @@ class Handler(BaseHTTPRequestHandler):
                     "default_dir": projects_dir(),
                     "running": S.running() if S.dir else False, "progress": progress_state(),
                     "scan": S.scan, "export": S.export, "platform": sys.platform,
-                    "update": dict(updater.state)}
+                    "update": dict(updater.state), "esri": esri_status()}
         if path == "/api/publish/status":
             return publish_status({"dest": (q.get("dest") or ["github"])[0]})
         if path == "/api/xyz/settings":
@@ -1807,7 +1834,36 @@ class Handler(BaseHTTPRequestHandler):
             open_project(d)
             return {"dir": d}
         if path == "/api/basemap/prefetch":
-            return basemap_prefetch()
+            return basemap_prefetch(b.get("source") or "naip")
+        if path == "/api/esri/settings":
+            from . import esri
+            if b.get("remove_key"):
+                esri.set_key("")
+            elif b.get("key"):
+                esri.set_key(b["key"])
+            if b.get("limit") is not None:
+                lim = int(b["limit"])
+                if lim < 1000 or lim > esri.FREE_PER_MONTH:
+                    raise ApiError("Pick a monthly limit between 1,000 and %s tiles." % format(esri.FREE_PER_MONTH, ","))
+                S.cfg.setdefault("esri", {})["limit"] = lim
+                S.save_cfg()
+                esri_setup()
+            return esri.status()
+        if path == "/api/esri/test":
+            from . import esri
+            if not esri.key():
+                raise ApiError("Enter your Esri key first.")
+            try:
+                t = esri._get_tile(3, 3, 2)          # one small tile over North America (counts as 1)
+            except esri.OverBudget:
+                raise ApiError("This month's Esri limit on this computer is used up.")
+            except esri.NoKey:
+                raise ApiError(esri.status()["error"] or "Esri didn't accept the key.")
+            except Exception as e:
+                raise ApiError("Couldn't reach Esri (%s). Check the internet connection." % type(e).__name__)
+            if t is None:
+                raise ApiError("Esri answered, but without imagery. Check that the key has access to basemaps.")
+            return {"ok": True, "status": esri.status()}
         if path == "/api/publish/signin":
             return _pub(_dest(b).start_signin)
         if path == "/api/publish/signout":
@@ -2145,6 +2201,10 @@ def serve(port=8765, open_browser=True):
         raise SystemExit("Could not find a free local port.")
     srv.daemon_threads = True
     updater.PORT[0] = port
+    try:
+        esri_setup()
+    except Exception:
+        pass
     url = "http://127.0.0.1:%d/" % port
     print("PlaneSite %s is running at %s" % (__version__, url))
     browser = None

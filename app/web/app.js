@@ -192,6 +192,7 @@ function render() {
     if (p && p.has_frame) loadAreas().then(() => { if (first && !p.count && !p.has_result) fitJob(); });
   }
   updateAreasLock(p);
+  syncBaseSource();
   if (!p && $("dash").hidden) openDash();
   $("btnProjects").setAttribute("aria-pressed", !$("dash").hidden);
   $("nameWrap").hidden = !p;
@@ -820,8 +821,47 @@ function fitJob() {
 }
 
 // ------------------------------------------------------------------ satellite base map
-// USDA NAIP imagery, drawn in the job's own map frame by the PlaneSite server (and kept in the
-// project folder), so it lines up with the fields and the orthomosaic.
+// USDA NAIP or Esri World Imagery, drawn in the job's own map frame by the PlaneSite server (and
+// kept in the project folder), so it lines up with the fields and the orthomosaic.
+const BASE_CREDIT = { naip: "Imagery: USDA NAIP",
+  esri: "Powered by Esri · Imagery: Esri, Vantor, Earthstar Geographics, GIS User Community" };
+function wantedBaseSource() {
+  let v = "naip";
+  try { v = localStorage.getItem("planesite.baseSrc") || "naip"; } catch (e) { /* default */ }
+  return v === "esri" ? "esri" : "naip";
+}
+// the source actually shown: Esri only with a key and tiles left this month
+function baseSource() {
+  const e = status && status.esri;
+  return wantedBaseSource() === "esri" && e && e.configured && !e.over ? "esri" : "naip";
+}
+let esriWarned = "";
+function syncBaseSource() {
+  const want = wantedBaseSource(), e = status && status.esri, src = baseSource();
+  $("lyrBaseSrc").value = want;
+  const notes = {
+    naip: "Aerial imagery from the USDA, about 60 cm, usually 1–3 years old.",
+    esri: "Esri World Imagery, often 30 cm or better and more recent.",
+  };
+  let note = notes[want] + " Needs internet the first time an area is shown; it is then kept with the project.";
+  if (want === "esri" && e && !e.configured) note = "Add your Esri key in Esri settings to use it. Showing USDA NAIP until then.";
+  else if (want === "esri" && e && e.over) note = "This month's Esri limit on this computer is used up, so USDA NAIP is shown until next month.";
+  $("baseNote").textContent = note;
+  const use = $("esriUse");
+  if (e && e.configured) {
+    use.hidden = false;
+    const pct = e.limit ? (100 * e.used) / e.limit : 0;
+    use.textContent = "Esri tiles this month on this computer: " + fmt(e.used) + " of " + fmt(e.limit) +
+      " (" + (pct < 1 && e.used ? "<1" : Math.round(pct)) + "%)" + (e.error ? ". " + e.error : "");
+    use.classList.toggle("warn", pct >= 80 || !!e.error);
+  } else use.hidden = true;
+  // switched to NAIP because the limit was reached: say so once
+  if (want === "esri" && e && e.over && esriWarned !== e.month) {
+    esriWarned = e.month;
+    toast("Esri limit for this month reached on this computer. Showing USDA NAIP until next month.", 7000);
+  }
+  if (layers.base && layers.base._src !== src) drawBase();
+}
 function drawBase() {
   if (!map) return;
   if (layers.base) { layers.base.remove(); layers.base = null; }
@@ -831,9 +871,12 @@ function drawBase() {
   // a job without an orthomosaic yet is planned on the satellite map: show it even if it was
   // switched off for another job (the saved choice is left as it was)
   if (!p.has_result && !$("lyrBase").checked) $("lyrBase").checked = true;
-  layers.base = L.tileLayer("/basemap/{z}/{x}/{y}?o=" + p.frame, {
-    tileSize: 256, minZoom: -4, maxZoom: 22, minNativeZoom: -4, maxNativeZoom: 7, pane: "base",
+  const src = baseSource();
+  layers.base = L.tileLayer("/basemap/{z}/{x}/{y}?o=" + p.frame + "&s=" + src, {
+    tileSize: 256, minZoom: -4, maxZoom: 22, minNativeZoom: -4, maxNativeZoom: src === "esri" ? 8 : 7, pane: "base",
     keepBuffer: 2, updateWhenZooming: false, updateInterval: 120 });
+  layers.base._src = src;
+  $("mapCredit").textContent = BASE_CREDIT[src];
   // a tile still being downloaded (PlaneSite answers at once rather than holding the connection)
   // or one the image service didn't deliver is asked for again, for up to about a minute
   layers.base.on("tileerror", (e) => {
@@ -847,7 +890,39 @@ function drawBase() {
   prefetchBase();
 }
 // fetch the imagery around the job in the background (again when the fields change)
-function prefetchBase() { if ($("lyrBase").checked) api("/api/basemap/prefetch", {}).catch(() => {}); }
+function prefetchBase() { if ($("lyrBase").checked) api("/api/basemap/prefetch", { source: baseSource() }).catch(() => {}); }
+
+// ------------------------------------------------------------------ Esri settings
+async function openEsri() {
+  setErr("esriErr", "");
+  $("esriOk").hidden = true;
+  $("esriKey").value = "";
+  let st = null;
+  try { st = await api("/api/esri/settings", {}); } catch (e) { /* shown below */ }
+  showEsri(st);
+  $("esriDlg").showModal();
+}
+function showEsri(st) {
+  if (!st) return;
+  $("esriKeyState").textContent = st.configured ? "A key is saved on this computer. Paste a new one to replace it." : "No key saved yet.";
+  $("esriRemove").hidden = !st.configured;
+  $("esriLimit").value = st.limit;
+  const pct = st.limit ? Math.round((100 * st.used) / st.limit) : 0;
+  $("esriUsed").textContent = fmt(st.used) + " of " + fmt(st.limit) + " tiles (" + pct + "%), " + st.month;
+}
+async function esriSave(extra) {
+  setErr("esriErr", "");
+  $("esriOk").hidden = true;
+  const body = Object.assign({ limit: +$("esriLimit").value }, extra || {});
+  const k = $("esriKey").value.trim();
+  if (k && !(extra && extra.remove_key)) body.key = k;
+  const st = await api("/api/esri/settings", body);
+  $("esriKey").value = "";
+  showEsri(st);
+  if (status) status.esri = st;
+  syncBaseSource();
+  return st;
+}
 function updateAreasLock(p) {
   const ok = !!(p && (p.has_frame || result));
   $("areasLocked").hidden = ok;
@@ -1579,6 +1654,7 @@ async function openSnapshot() {
   $("snapAcres").checked = !!last.acres;
   if (last.label_size) $("snapLabelSize").value = last.label_size;
   $("snapBase").checked = last.basemap != null ? !!last.basemap : !(status && status.project && status.project.has_result);
+  $("snapBaseSrc").textContent = "(" + (baseSource() === "esri" ? "Esri World Imagery" : "USDA NAIP") + ", as chosen in Layers; needs internet the first time)";
   if (last.size_pos != null) $("snapSize").value = last.size_pos;
   syncSnapshot();
   $("snapDlg").showModal();
@@ -1595,7 +1671,7 @@ async function snapGo() {
       view: snap.view, long_px: snapLongPx(), size_pos: +$("snapSize").value,
       format: document.querySelector("input[name=snapfmt]:checked").value,
       boundaries: $("snapBounds").checked, labels: $("snapLabels").checked, acres: $("snapAcres").checked,
-      label_size: $("snapLabelSize").value, basemap: $("snapBase").checked,
+      label_size: $("snapLabelSize").value, basemap: $("snapBase").checked, base_source: baseSource(),
     });
     snap.dir = r.dir;
     $("snapOk").textContent = "Saved " + r.name + " (" + (r.size / 1e6).toFixed(1) + " MB)" +
@@ -2193,6 +2269,42 @@ function wire() {
   $("exXag").onclick = openXyz;
   $("exBounds").onclick = openOutlines;
   $("exSnap").onclick = openSnapshot;
+  $("lyrBaseSrc").onchange = () => {
+    try { localStorage.setItem("planesite.baseSrc", $("lyrBaseSrc").value); } catch (e) { /* ignore */ }
+    const e = status && status.esri;
+    if ($("lyrBaseSrc").value === "esri" && !(e && e.configured)) openEsri();
+    syncBaseSource();
+    if (layers.base && layers.base._src !== baseSource()) drawBase();
+  };
+  $("esriSetup").onclick = openEsri;
+  $("esriSite").onclick = () => api("/api/open_url", { url: "https://location.arcgis.com/" }).catch((e) => toast(e.message));
+  $("esriForm").onsubmit = async (e) => {
+    if (!(e.submitter && e.submitter.value === "save")) return;
+    e.preventDefault();
+    try {
+      const st = await esriSave();
+      $("esriOk").textContent = st.configured ? "Saved." : "Saved. Add a key to use Esri imagery.";
+      $("esriOk").hidden = false;
+    } catch (err) { setErr("esriErr", err.message); }
+  };
+  $("esriRemove").onclick = async () => {
+    try { await esriSave({ remove_key: true }); $("esriOk").textContent = "Key removed from this computer."; $("esriOk").hidden = false; }
+    catch (err) { setErr("esriErr", err.message); }
+  };
+  $("esriTest").onclick = async () => {
+    setErr("esriErr", "");
+    $("esriOk").hidden = true;
+    const b = $("esriTest");
+    b.disabled = true;
+    try {
+      if ($("esriKey").value.trim()) await esriSave();
+      const r = await api("/api/esri/test", {});
+      showEsri(r.status);
+      $("esriOk").textContent = "The key works: Esri sent imagery (1 tile counted).";
+      $("esriOk").hidden = false;
+    } catch (err) { setErr("esriErr", err.message); }
+    finally { b.disabled = false; }
+  };
   document.querySelectorAll("input[name=snapext], input[name=snapfmt]").forEach((r) => (r.onchange = syncSnapshot));
   ["snapSize", "snapBounds", "snapLabels", "snapAcres", "snapLabelSize", "snapBase"].forEach((id) => ($(id).oninput = syncSnapshot));
   $("snapLabelSize").onchange = syncSnapshot;

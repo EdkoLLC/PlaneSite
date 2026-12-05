@@ -585,3 +585,10 @@ dialog.modal .bar { margin: 4px 0 12px; }
 .snaplabels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 2px 0; }
 .snaplabels .inline { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0; white-space: nowrap; }
 .snaplabels select { height: 30px; }
+
+/* ---------- satellite map source / Esri ---------- */
+.basesrc { display: flex; align-items: center; gap: 10px; margin: 6px 0 0 24px; flex-wrap: wrap; }
+.basesrc select { height: 30px; font-size: 13px; }
+.esristeps { margin: 4px 0 12px; padding-left: 20px; font-size: 13px; display: grid; gap: 4px; }
+.esriinfo div { grid-template-columns: 130px 1fr; }
+#esriUse.warn { color: #8A5A00; }
