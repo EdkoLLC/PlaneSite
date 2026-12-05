@@ -610,6 +610,85 @@ def save_areas(areas):
     save_json(areas_path(), areas)
 
 
+def snapshot_info():
+    """What the snapshot window needs: the mosaic's extent and resolution, and the last choices."""
+    out = {"last": S.cfg.get("snapshot") or {}, "dir": export_dir("Snapshots"), "gsd": None, "bounds": None}
+    op = S.ortho_path() if S.dir else None
+    if op and S.origin:
+        import rasterio
+        _, e0, n0 = S.origin
+        with rasterio.open(op) as ds:
+            b = ds.bounds
+            out["gsd"] = float(ds.res[0])
+            out["bounds"] = [b.left - e0, b.bottom - n0, b.right - e0, b.top - n0]
+    return out
+
+
+def make_snapshot(b):
+    """The orthomosaic (or the part on screen) as one picture in exports/Snapshots."""
+    from . import snapshot
+    if not S.dir or not S.origin:
+        raise ApiError("Open a project first.")
+    epsg, e0, n0 = S.origin
+    op = S.ortho_path()
+    base = bool(b.get("basemap"))
+    if not op and not base:
+        raise ApiError("There's no orthomosaic yet. Process the photos first, or include the satellite map.")
+    gsd = None
+    if op:
+        check_ortho_crs()
+        import rasterio
+        with rasterio.open(op) as ds:
+            ob = ds.bounds
+            gsd = float(ds.res[0])
+            crs_wkt = ds.crs.to_wkt("WKT1_ESRI") if ds.crs else None
+    else:
+        from pyproj import CRS
+        crs_wkt = CRS.from_epsg(epsg).to_wkt("WKT1_ESRI")
+    view = b.get("view")
+    if b.get("extent") == "view" and view and len(view) == 4:
+        ext = (float(view[0]) + e0, float(view[1]) + n0, float(view[2]) + e0, float(view[3]) + n0)
+        what = "view"
+    elif op:
+        ext = (ob.left, ob.bottom, ob.right, ob.top)
+        what = "orthomosaic"
+    else:
+        areas = [a for a in load_areas() if a.get("role") != "obstacle"]
+        if not areas:
+            raise ApiError("Nothing to show yet.")
+        pts = np.array([p for a in areas for p in a["rings"][0]])
+        pad = 0.1 * max(np.ptp(pts[:, 0]), np.ptp(pts[:, 1]), 50)
+        ext = (pts[:, 0].min() - pad, pts[:, 1].min() - pad, pts[:, 0].max() + pad, pts[:, 1].max() + pad)
+        what = "fields"
+    if ext[2] - ext[0] <= 0 or ext[3] - ext[1] <= 0:
+        raise ApiError("The area to export is empty.")
+    fmt = "png" if b.get("format") == "png" else "jpeg"
+    areas = load_areas() if b.get("boundaries") else None
+    out_dir = export_dir("Snapshots")
+    os.makedirs(out_dir, exist_ok=True)
+    s, w, h = snapshot.plan_size(ext, int(b.get("long_px") or 2000), gsd)
+    name = "%s_%s_%dx%d.%s" % (safe_name(S.proj["name"]), what, w, h, "png" if fmt == "png" else "jpg")
+    path = os.path.join(out_dir, name)
+    S.cfg["snapshot"] = {k: b.get(k) for k in ("extent", "long_px", "size_pos", "format", "boundaries", "labels", "acres",
+                                               "label_size", "basemap")}
+    S.save_cfg()
+    try:
+        res = snapshot.make(path, ext, int(b.get("long_px") or 2000), fmt=fmt, ortho_path=op, native_gsd=gsd,
+                            areas=areas, labels=bool(b.get("labels")), acres=bool(b.get("acres")),
+                            label_size=b.get("label_size") or "small",
+                            basemap=(L.basemap_dir(S.dir), S.origin, R0) if base else None, crs_wkt=crs_wkt)
+    except PermissionError:
+        raise ApiError("That picture is open in another program. Close it there and export again.")
+    try:
+        open_in_explorer(path)
+    except Exception:
+        pass
+    res["dir"] = out_dir
+    res["name"] = name
+    res["size"] = os.path.getsize(path)
+    return res
+
+
 def areas_for_client(areas):
     from .export import area_stats, obstacle_parents
     epsg, e0, n0 = S.origin
@@ -1654,6 +1733,8 @@ class Handler(BaseHTTPRequestHandler):
                     "bounds": [b.left - e0, b.bottom - n0, b.right - e0, b.top - n0], "max_native_zoom": maxz,
                     "cams": [[round(c[0] - e0, 2), round(c[1] - n0, 2)] for c in cams],
                     "mtime": os.path.getmtime(op), "r0": R0}
+        if path == "/api/snapshot/info":
+            return snapshot_info()
         if path == "/api/areas/outlines/settings":
             return {"last": S.cfg.get("outlines") or {}, "dirs": {k: export_dir("Boundaries", v) for k, v in BND_DIRS.items()}}
         if path == "/api/areas":
@@ -1918,6 +1999,8 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as e:
                 raise ApiError(str(e))
             return {"files": files, "dir": out_dir}
+        if path == "/api/snapshot":
+            return make_snapshot(b)
         if path == "/api/areas/xlsx":
             from .export import acres_xlsx
             areas = load_areas()
