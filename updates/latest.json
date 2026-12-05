@@ -1,9 +1,9 @@
 {
- "version": "2.0.15",
+ "version": "2.0.16",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.15.zip",
- "sha256": "b500daeb1756527d546addaaaafa7821e8488f407484221a26b8385273e9be37",
- "notes": "Smoother orthomosaics on turf and water: brightness now blends evenly across the places where photos meet (no more blocky patches on fairways and greens). Process a job again to get it.",
+ "app_zip": "updates/planesite-app-2.0.16.zip",
+ "sha256": "7ebc840e37bfe66a922aafe6b95bda6f495b30456eda54abd1986aa036ef744e",
+ "notes": "New: Snapshot image in the Export panel - a JPEG or PNG picture of the whole orthomosaic or the current view, with field boundaries, names and acres, and the satellite map behind if you like.",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
