@@ -197,6 +197,7 @@
         <button class="startbtn" id="exXag"><svg><use href="#i-grid"/></svg><span><b>XAG map tiles…</b><small>The whole orthomosaic as a tile folder for the XAG One app (one GitHub repo per map)</small></span></button>
         <button class="startbtn" id="exPublish"><svg><use href="#i-export"/></svg><span><b>Publish map tiles…</b><small>Put a tile folder on GitHub so XAG One can load it</small></span></button>
         <button class="startbtn" id="exBounds"><svg><use href="#i-areas"/></svg><span><b>Field boundaries…</b><small>For DJI Pilot 2, DJI Agras, XAG, Ceres and other software</small></span></button>
+        <button class="startbtn" id="exSnap"><svg><use href="#i-images"/></svg><span><b>Snapshot image…</b><small>A JPEG or PNG picture of the map, with field boundaries and names if you like</small></span></button>
       </div>
       <p class="hint small exfolder">Exports are saved in the project's <b>exports</b> folder. <button type="button" class="linkish" id="exOpenFolder">Open it</button></p>
     </section>
@@ -451,6 +452,47 @@
       <button class="ghost" value="cancel">Close</button>
       <button class="ghost" type="button" id="bndOpen" hidden>Open folder</button>
       <button class="primary" id="bndGo" value="export">Export</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ===== snapshot ===== -->
+<dialog class="modal" id="snapDlg" aria-labelledby="snapTitle">
+  <form method="dialog" id="snapForm">
+    <header class="modalhead"><h2 id="snapTitle">Snapshot image</h2><button class="iconbtn sm" value="cancel" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <fieldset class="seg two">
+      <legend>Area</legend>
+      <label><input type="radio" name="snapext" value="whole" checked><span>Whole orthomosaic</span></label>
+      <label><input type="radio" name="snapext" value="view"><span>Current view</span></label>
+    </fieldset>
+    <div class="resrow">
+      <label for="snapSize">Picture size</label>
+      <div class="slider"><span>Smaller file</span><input type="range" id="snapSize" min="0" max="100" step="1" value="35"><span>More detail</span></div>
+    </div>
+    <div class="xyzinfo snapinfo">
+      <div><small>Resolution</small><b id="snapGsd">–</b></div>
+      <div><small>Dimensions</small><b id="snapDim">–</b></div>
+      <div><small>File size</small><b id="snapMb">–</b></div>
+    </div>
+    <fieldset class="seg two">
+      <legend>Format</legend>
+      <label><input type="radio" name="snapfmt" value="jpeg" checked><span>JPEG</span></label>
+      <label><input type="radio" name="snapfmt" value="png"><span>PNG <small class="muted">(see-through around the map)</small></span></label>
+    </fieldset>
+    <label class="check"><input type="checkbox" id="snapBounds"> Field boundaries <small class="muted">(and obstacles)</small></label>
+    <div class="snaplabels">
+      <label class="check"><input type="checkbox" id="snapLabels"> Area names</label>
+      <label class="check"><input type="checkbox" id="snapAcres"> with acres</label>
+      <label class="inline">Label size <select id="snapLabelSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="snapBase"> Satellite map behind <small class="muted">(USDA NAIP, needs internet the first time)</small></label>
+    <p class="hint small">Saved in the project's <b>exports › Snapshots</b> folder, with a world file so GIS software can place it.</p>
+    <p class="form-error" id="snapErr" role="alert"></p>
+    <p class="p2ok" id="snapOk" role="status" hidden></p>
+    <div class="btnrow end">
+      <button class="ghost" value="cancel">Close</button>
+      <button class="ghost" type="button" id="snapOpen" hidden>Open folder</button>
+      <button class="primary" id="snapGo" value="export">Export</button>
     </div>
   </form>
 </dialog>

@@ -58,6 +58,13 @@ def _cached(d, x, y):
     return False
 
 
+def cached_tile(cache_dir, z, x, y, origin):
+    """A base-map tile only if it's already on disk: (bytes, type), or None."""
+    epsg, e0, n0 = origin
+    hit = _cached(os.path.join(cache_dir, "%d_%d_%d" % (epsg, e0, n0), str(z)), x, y)
+    return hit or None
+
+
 def tile(cache_dir, z, x, y, origin, r0):
     """(bytes, content type) of one base-map tile, None where there's no imagery, or ERROR when the
     image service couldn't be reached (the window tries again).

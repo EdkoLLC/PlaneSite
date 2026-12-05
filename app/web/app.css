@@ -579,3 +579,9 @@ dialog.modal .bar { margin: 4px 0 12px; }
 .pubexists p { margin: 0 0 6px; }
 #pubBarWrap { margin: 10px 0 4px; }
 #pubInstall code { font-size: 11.5px; overflow-wrap: anywhere; }
+
+/* ---------- snapshot ---------- */
+.snapinfo div { grid-template-columns: 110px 1fr; }
+.snaplabels { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 2px 0; }
+.snaplabels .inline { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 0; white-space: nowrap; }
+.snaplabels select { height: 30px; }

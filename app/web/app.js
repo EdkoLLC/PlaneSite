@@ -1505,6 +1505,106 @@ const BND_OBS = { dji_mapping: false };
 const bnd = { dir: "", dirs: {} };
 const BND_FOLDER = { generic: "Other software", dji_mapping: "DJI Pilot 2", dji_agras: "DJI Agras", xag: "XAG", ceres: "Ceres" };
 const bndTarget = () => document.querySelector("input[name=bndtarget]:checked").value;
+// ------------------------------------------------------------------ snapshot image
+const snap = { info: null, dir: "", view: null };
+const SNAP_MIN = 1000, SNAP_MAX = 10000;
+function snapExtent() {
+  const whole = document.querySelector("input[name=snapext]:checked").value === "whole";
+  if (whole && snap.info && snap.info.bounds) return snap.info.bounds;
+  return snap.view;
+}
+function snapLongMax(ext) {
+  // no more pixels than the mosaic itself has (or the cap)
+  const longM = Math.max(ext[2] - ext[0], ext[3] - ext[1]);
+  const g = snap.info && snap.info.gsd;
+  return Math.max(SNAP_MIN, Math.min(SNAP_MAX, g ? Math.round(longM / g) : SNAP_MAX));
+}
+function snapLongPx() {
+  const ext = snapExtent();
+  if (!ext) return SNAP_MIN;
+  const hi = snapLongMax(ext), lo = Math.min(SNAP_MIN, hi);
+  const t = +$("snapSize").value / 100;
+  return Math.round(lo * Math.pow(hi / lo, t));
+}
+function fmtRes(m) {
+  const inch = m * 39.3701;
+  const us = inch < 12 ? (inch < 1 ? inch.toFixed(2) : inch.toFixed(1)) + " in/px" : (m * 3.28084).toFixed(1) + " ft/px";
+  return us + " (" + (m * 100 < 10 ? (m * 100).toFixed(1) : Math.round(m * 100)) + " cm/px)";
+}
+function syncSnapshot() {
+  const hasOrtho = !!(snap.info && snap.info.bounds);
+  const wholeR = document.querySelector("input[name=snapext][value=whole]");
+  wholeR.disabled = !hasOrtho;
+  if (!hasOrtho) document.querySelector("input[name=snapext][value=view]").checked = true;
+  const ext = snapExtent();
+  $("snapLabels").disabled = !$("snapBounds").checked;
+  $("snapAcres").disabled = !$("snapBounds").checked || !$("snapLabels").checked;
+  $("snapLabelSize").disabled = $("snapAcres").disabled && !($("snapBounds").checked && $("snapLabels").checked);
+  if (!ext) { $("snapGsd").textContent = $("snapDim").textContent = $("snapMb").textContent = "–"; return; }
+  const wM = ext[2] - ext[0], hM = ext[3] - ext[1], longM = Math.max(wM, hM);
+  const g = snap.info && snap.info.gsd;
+  const s = Math.max(longM / snapLongPx(), g || 0);
+  const w = Math.max(1, Math.round(wM / s)), h = Math.max(1, Math.round(hM / s));
+  $("snapGsd").textContent = fmtRes(s);
+  $("snapDim").textContent = fmt(w) + " × " + fmt(h) + " pixels";
+  const png = document.querySelector("input[name=snapfmt]:checked").value === "png";
+  // the part of the picture with imagery in it (the rest is plain background and compresses away)
+  let fill = 1;
+  const ob = snap.info && snap.info.bounds;
+  if (!$("snapBase").checked && ob) {
+    const ix = Math.max(0, Math.min(ext[2], ob[2]) - Math.max(ext[0], ob[0]));
+    const iy = Math.max(0, Math.min(ext[3], ob[3]) - Math.max(ext[1], ob[1]));
+    fill = Math.max(0.02, (ix * iy) / (wM * hM));
+  }
+  const mb = (w * h * fill * (png ? 1.7 : 0.4)) / 1e6;
+  $("snapMb").textContent = "about " + (mb < 10 ? mb.toFixed(1) : fmt(mb)) + " MB";
+}
+async function openSnapshot() {
+  setErr("snapErr", "");
+  $("snapOk").hidden = true;
+  $("snapOpen").hidden = true;
+  try { snap.info = await api("/api/snapshot/info"); } catch (e) { snap.info = null; }
+  snap.dir = (snap.info && snap.info.dir) || "";
+  if (map) {
+    const b = map.getBounds();
+    snap.view = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  }
+  const last = (snap.info && snap.info.last) || {};
+  const pick = (name, v) => { const r = v && document.querySelector("input[name=" + name + '][value="' + v + '"]'); if (r) r.checked = true; };
+  pick("snapext", last.extent);
+  pick("snapfmt", last.format);
+  $("snapBounds").checked = last.boundaries != null ? !!last.boundaries : areas.length > 0;
+  $("snapLabels").checked = last.labels != null ? !!last.labels : true;
+  $("snapAcres").checked = !!last.acres;
+  if (last.label_size) $("snapLabelSize").value = last.label_size;
+  $("snapBase").checked = last.basemap != null ? !!last.basemap : !(status && status.project && status.project.has_result);
+  if (last.size_pos != null) $("snapSize").value = last.size_pos;
+  syncSnapshot();
+  $("snapDlg").showModal();
+}
+async function snapGo() {
+  setErr("snapErr", "");
+  $("snapOk").hidden = true;
+  const b = $("snapGo");
+  b.disabled = true;
+  b.textContent = "Exporting…";
+  try {
+    const r = await api("/api/snapshot", {
+      extent: document.querySelector("input[name=snapext]:checked").value,
+      view: snap.view, long_px: snapLongPx(), size_pos: +$("snapSize").value,
+      format: document.querySelector("input[name=snapfmt]:checked").value,
+      boundaries: $("snapBounds").checked, labels: $("snapLabels").checked, acres: $("snapAcres").checked,
+      label_size: $("snapLabelSize").value, basemap: $("snapBase").checked,
+    });
+    snap.dir = r.dir;
+    $("snapOk").textContent = "Saved " + r.name + " (" + (r.size / 1e6).toFixed(1) + " MB)" +
+      ($("snapBase").checked && !r.basemap ? ". The satellite map couldn't be loaded, so it was left out." : ".");
+    $("snapOk").hidden = false;
+    $("snapOpen").hidden = false;
+  } catch (e) { setErr("snapErr", e.message); }
+  finally { b.disabled = false; b.textContent = "Export"; }
+}
+
 async function openOutlines() {
   setErr("bndErr", "");
   $("bndOk").hidden = true;
@@ -2091,6 +2191,12 @@ function wire() {
   $("exGeotiff").onclick = () => openExport(false);
   $("exXag").onclick = openXyz;
   $("exBounds").onclick = openOutlines;
+  $("exSnap").onclick = openSnapshot;
+  document.querySelectorAll("input[name=snapext], input[name=snapfmt]").forEach((r) => (r.onchange = syncSnapshot));
+  ["snapSize", "snapBounds", "snapLabels", "snapAcres", "snapLabelSize", "snapBase"].forEach((id) => ($(id).oninput = syncSnapshot));
+  $("snapLabelSize").onchange = syncSnapshot;
+  $("snapOpen").onclick = () => api("/api/open_path", { path: snap.dir, make: true }).catch((e) => toast(e.message));
+  $("snapForm").onsubmit = (e) => { if (e.submitter && e.submitter.value === "export") { e.preventDefault(); snapGo(); } };
   ["xyzName", "xyzZmin", "xyzZmax", "xyzTile"].forEach((id) => ($(id).oninput = xyzCheckSoon));
   $("xyzTile").onchange = xyzCheckSoon;
   $("xyzOpen").onclick = () => api("/api/open_path", { path: xyz.folder });
