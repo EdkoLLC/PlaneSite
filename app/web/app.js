@@ -912,8 +912,61 @@ async function openFeedback() {
   if (fb && fb.waiting)
     $("fbWaiting").textContent = fb.waiting === 1 ? "1 earlier message is waiting for an internet connection."
       : fb.waiting + " earlier messages are waiting for an internet connection.";
+  fbShowFiles();
   $("fbDlg").showModal();
   $("fbMsg").focus();
+}
+const FB_MAX_FILES = 8, FB_MAX_BYTES = 12 * 1024 * 1024;
+let fbFiles = [];
+const fbSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+function fbShowFiles() {
+  const ul = $("fbList");
+  ul.innerHTML = "";
+  fbFiles.forEach((f, i) => {
+    const li = document.createElement("li");
+    const n = document.createElement("span");
+    n.textContent = f.name;
+    n.title = f.name;
+    const z = document.createElement("small");
+    z.textContent = fbSize(f.size);
+    const x = document.createElement("button");
+    x.type = "button";
+    x.className = "iconbtn sm";
+    x.setAttribute("aria-label", "Remove " + f.name);
+    x.title = "Remove";
+    x.innerHTML = '<svg><use href="#i-close"/></svg>';
+    x.onclick = () => { fbFiles.splice(i, 1); fbShowFiles(); };
+    li.append(n, z, x);
+    ul.append(li);
+  });
+  ul.hidden = !fbFiles.length;
+  const total = fbFiles.reduce((t, f) => t + f.size, 0);
+  $("fbFilesHint").textContent = fbFiles.length ? fbFiles.length + " file" + (fbFiles.length > 1 ? "s" : "") + ", " + fbSize(total) + " (12 MB at most)"
+                                                : "Up to 8 files, 12 MB in all.";
+  $("fbAttach").disabled = fbFiles.length >= FB_MAX_FILES;
+}
+$("fbAttach").onclick = () => $("fbFile").click();
+$("fbFile").onchange = () => {
+  setErr("fbErr", "");
+  for (const f of $("fbFile").files) {
+    if (fbFiles.length >= FB_MAX_FILES) { setErr("fbErr", "Up to 8 files can be attached."); break; }
+    if (fbFiles.some((g) => g.name === f.name && g.size === f.size)) continue;
+    if (fbFiles.reduce((t, g) => t + g.size, 0) + f.size > FB_MAX_BYTES) {
+      setErr("fbErr", f.name + " would go over 12 MB in all. Use a smaller screenshot or leave something out.");
+      continue;
+    }
+    fbFiles.push(f);
+  }
+  $("fbFile").value = "";
+  fbShowFiles();
+};
+function fbRead(f) {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok({ name: f.name, type: f.type || "", data: String(r.result).split(",")[1] || "" });
+    r.onerror = () => fail(new Error("Couldn't read " + f.name + "."));
+    r.readAsDataURL(f);
+  });
 }
 $("btnFeedback").onclick = openFeedback;
 $("fbForm").onsubmit = async (ev) => {
@@ -925,10 +978,17 @@ $("fbForm").onsubmit = async (ev) => {
   const email = $("fbEmail").value.trim();
   if (email && !$("fbEmail").checkValidity()) { setErr("fbErr", "That email address doesn't look right (or leave it empty)."); return; }
   $("fbSend").disabled = true;
+  $("fbSend").textContent = fbFiles.length || (!$("fbProjWrap").hidden && $("fbDiag").checked) ? "Sending…" : "Send";
   try {
-    const r = await api("/api/feedback", { message: msg, name: $("fbName").value.trim(), email,
-                                           include_project: !$("fbProjWrap").hidden && $("fbProj").checked }, 45000);
+    const projOpen = !$("fbProjWrap").hidden;
+    const files = await Promise.all(fbFiles.map(fbRead));
+    const r = await api("/api/feedback", { message: msg, name: $("fbName").value.trim(), email, files,
+                                           include_project: projOpen && $("fbProj").checked,
+                                           include_diagnostics: projOpen && $("fbDiag").checked },
+                        files.length || $("fbDiag").checked ? 150000 : 45000);
     $("fbMsg").value = "";
+    fbFiles = [];
+    $("fbDiag").checked = false;
     $("fbDlg").close();
     toast(r.queued ? "No internet right now: your feedback will be sent the next time PlaneSite starts with a connection."
                    : "Thanks! Your feedback was sent.", r.queued ? 7000 : 3500);
@@ -936,6 +996,7 @@ $("fbForm").onsubmit = async (ev) => {
     setErr("fbErr", e.name === "AbortError" ? "Sending took too long. Try again." : e.message);
   } finally {
     $("fbSend").disabled = false;
+    $("fbSend").textContent = "Send";
   }
 };
 

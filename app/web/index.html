@@ -682,7 +682,16 @@
       <label>Your name <small>(optional)</small><input type="text" id="fbName" maxlength="100" autocomplete="name"></label>
       <label>Email for a reply <small>(optional)</small><input type="email" id="fbEmail" maxlength="200" autocomplete="email"></label>
     </div>
-    <label class="check" id="fbProjWrap"><input type="checkbox" id="fbProj" checked> Mention the open project's name</label>
+    <div class="fbfiles">
+      <button type="button" class="ghost small" id="fbAttach">Attach screenshots or files…</button>
+      <input type="file" id="fbFile" multiple hidden accept="image/*,.pdf,.txt,.log,.csv,.zip,.kml,.kmz,.json">
+      <small class="hint" id="fbFilesHint">Up to 8 files, 12 MB in all.</small>
+    </div>
+    <ul class="fblist" id="fbList" hidden></ul>
+    <div id="fbProjWrap">
+      <label class="check"><input type="checkbox" id="fbProj" checked> Mention the open project's name</label>
+      <label class="check"><input type="checkbox" id="fbDiag"> Include diagnostics for this project (processing log and timing, no photos)</label>
+    </div>
     <p class="hint small" id="fbWaiting" hidden></p>
     <p class="form-error" id="fbErr" role="alert"></p>
     <div class="btnrow end">

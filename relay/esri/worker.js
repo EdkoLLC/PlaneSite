@@ -13,11 +13,16 @@
 // POST /v1/feedback {message, name, email, version, os}   a suggestion from a PlaneSite user. Kept in
 //     D1 (table feedback, made on first use) and, when the MAIL binding is set up, emailed to MAIL_TO
 //     from MAIL_FROM with Reply-To the user's address. {ok, emailed}. 429 when sent too often.
+//     With attachments the body is binary (Content-Type application/octet-stream): 4-byte big-endian
+//     length, that JSON plus files: [{name, type, len}], then the files' bytes in order (at most
+//     MAX_FILES files and MAX_FILE_BYTES in all). They go with the email only (not kept in D1).
 
 import { EmailMessage } from "cloudflare:email";
 
 const ESRI = "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile";
 const MAX_TILES = 36;
+const MAX_FILES = 8;
+const MAX_FILE_BYTES = 12 * 1024 * 1024;
 
 const month = () => new Date().toISOString().slice(0, 7);          // UTC calendar month
 
@@ -54,9 +59,43 @@ const b64 = (s) => {
 };
 const mimeWord = (s) => /^[\x20-\x7e]*$/.test(s) ? s : "=?UTF-8?B?" + b64(s) + "?=";
 
-async function feedback(request, env) {
+// the binary form: meta JSON then the attached files (views into one buffer, nothing copied)
+async function readWithFiles(request) {
+  const n = parseInt(request.headers.get("Content-Length") || "0", 10);
+  if (n > MAX_FILE_BYTES + 200000) return { error: "The attachments are too large (12 MB at most).", status: 413 };
+  const buf = new Uint8Array(await request.arrayBuffer());
+  if (buf.length < 4 || buf.length > MAX_FILE_BYTES + 200000) return { error: "bad request", status: 400 };
+  const len = new DataView(buf.buffer, buf.byteOffset).getUint32(0);
+  if (len > 100000 || 4 + len > buf.length) return { error: "bad request", status: 400 };
   let b;
-  try { b = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  try { b = JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + len))); } catch { return { error: "bad request", status: 400 }; }
+  const list = Array.isArray(b.files) ? b.files : [];
+  if (list.length > MAX_FILES) return { error: "Too many attachments (" + MAX_FILES + " at most).", status: 400 };
+  let o = 4 + len;
+  const files = [];
+  for (const f of list) {
+    const size = parseInt(f.len, 10);
+    if (!(size >= 0) || o + size > buf.length) return { error: "bad request", status: 400 };
+    const name = oneLine(f.name, 120).replace(/[\\/:*?"<>|]+/g, "_") || "attachment";
+    const type = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(f.type || "") ? f.type : "application/octet-stream";
+    files.push({ name, type, data: buf.subarray(o, o + size) });
+    o += size;
+  }
+  return { b, files };
+}
+
+const fmtSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+
+async function feedback(request, env) {
+  let b, files = [];
+  if ((request.headers.get("Content-Type") || "").startsWith("application/octet-stream")) {
+    const r = await readWithFiles(request);
+    if (r.error) return json({ error: r.error }, r.status);
+    b = r.b; files = r.files;
+  } else {
+    try { b = await request.json(); } catch { return json({ error: "bad request" }, 400); }
+  }
+  const attached = files.length ? "\n\nAttached: " + files.map((f) => f.name + " (" + fmtSize(f.data.length) + ")").join(", ") : "";
   const message = clean(b.message, 8000);
   if (!message) return json({ error: "The message is empty." }, 400);
   const name = oneLine(b.name, 100), version = oneLine(b.version, 40), os = oneLine(b.os, 120);
@@ -73,12 +112,12 @@ async function feedback(request, env) {
   if ((mine && mine.n >= 6) || (all && all.n >= 200))
     return json({ error: "Too much feedback at once. Try again later." }, 429);
   await env.DB.prepare("INSERT INTO feedback (ts, ip, version, os, name, email, message) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(now, ip, version, os, name, email, message).run();
+    .bind(now, ip, version, os, name, email, message + attached).run();
 
   let emailed = false;
   if (env.MAIL && env.MAIL_TO && env.MAIL_FROM) {
     const who = name || email || "a PlaneSite user";
-    const body = message + "\n\n--\n" +
+    const body = message + attached + "\n\n--\n" +
       "From: " + (name || "(no name)") + (email ? " <" + email + ">" : " (no email given)") + "\n" +
       "PlaneSite " + (version || "?") + (os ? " on " + os : "") + "\n" +
       "Sent " + new Date(now).toISOString().replace("T", " ").slice(0, 16) + " UTC\n";
@@ -95,10 +134,28 @@ async function feedback(request, env) {
     ];
     const raw = headers.join("\r\n") + "\r\n\r\n" + b64(body).replace(/.{76}/g, "$&\r\n") + "\r\n";
     try {
-      await env.MAIL.send(new EmailMessage(env.MAIL_FROM, env.MAIL_TO, raw));
+      if (files.length)
+        await env.MAIL.send({
+          from: { email: env.MAIL_FROM, name: "PlaneSite feedback" }, to: env.MAIL_TO,
+          ...(email ? { replyTo: name ? { email, name } : email } : {}),
+          subject: "PlaneSite feedback from " + who, text: body,
+          attachments: files.map((f) => ({ content: f.data, filename: f.name, type: f.type, disposition: "attachment" })),
+        });
+      else
+        await env.MAIL.send(new EmailMessage(env.MAIL_FROM, env.MAIL_TO, raw));
       emailed = true;
     } catch (e) {
       console.log("feedback email failed: " + e);       // still kept in D1
+      if (files.length) {                                 // at least the message, without the files
+        try {
+          const note = "\n\n(The attachments couldn't be sent: " + String(e).slice(0, 200) + ")";
+          const raw2 = headers.join("\r\n") + "\r\n\r\n" + b64(body + note).replace(/.{76}/g, "$&\r\n") + "\r\n";
+          await env.MAIL.send(new EmailMessage(env.MAIL_FROM, env.MAIL_TO, raw2));
+          emailed = true;
+        } catch (e2) {
+          console.log("feedback email failed again: " + e2);
+        }
+      }
     }
   }
   return json({ ok: true, emailed });

@@ -1,4 +1,5 @@
 """Local web server for the PlaneSite user interface (binds to 127.0.0.1 only)."""
+import base64
 import json
 import math
 import mimetypes
@@ -1003,12 +1004,17 @@ def check_ortho_crs():
         S.compute_origin()
 
 
-def save_diagnostics():
-    """Zip the log, report (minus coordinates) and settings for troubleshooting / performance tuning."""
+def diagnostics_name():
+    return "PlaneSite-diagnostics-%s-%s.zip" % (safe_name(S.proj["name"]), time.strftime("%Y%m%d-%H%M"))
+
+
+def save_diagnostics(path=None):
+    """Zip the log, report (minus coordinates) and settings for troubleshooting / performance tuning.
+    path: a file name or a file object (the Feedback window attaches it from memory)."""
     import zipfile
     from .sysinfo import describe
-    stamp = time.strftime("%Y%m%d-%H%M")
-    path = os.path.join(S.dir, "PlaneSite-diagnostics-%s-%s.zip" % (safe_name(S.proj["name"]), stamp))
+    if path is None:
+        path = os.path.join(S.dir, diagnostics_name())
     rep = S.report() or {}
     rep = {k: v for k, v in rep.items() if k not in ("cam_positions", "center_lonlat")}
     summary = P.summarize(S.proj)
@@ -1872,8 +1878,20 @@ class Handler(BaseHTTPRequestHandler):
             ctx = ""
             if b.get("include_project") and S.proj:
                 ctx = "project: %s" % S.proj.get("name", "")
+            files = []
+            for f in (b.get("files") or [])[:feedback.MAX_FILES + 1]:
+                try:
+                    files.append({"name": str(f.get("name") or "attachment"), "type": str(f.get("type") or ""),
+                                  "data": base64.b64decode(f.get("data") or "")})
+                except (ValueError, TypeError, AttributeError):
+                    raise ApiError("Couldn't read the attached file %s." % f.get("name", ""))
+            if b.get("include_diagnostics") and S.proj and S.dir:
+                import io
+                buf = io.BytesIO()
+                save_diagnostics(buf)
+                files.append({"name": diagnostics_name(), "type": "application/zip", "data": buf.getvalue()})
             try:
-                out = feedback.send(b.get("message"), b.get("name"), b.get("email"), ctx)
+                out = feedback.send(b.get("message"), b.get("name"), b.get("email"), ctx, files)
             except feedback.FeedbackError as e:
                 raise ApiError(str(e))
             S.cfg["feedback"] = {"name": (b.get("name") or "").strip()[:100],
