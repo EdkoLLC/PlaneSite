@@ -1,9 +1,9 @@
 {
- "version": "2.0.19",
+ "version": "2.0.20",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.19.zip",
- "sha256": "a7a97e85d84d3ce06d02f60327c424018c6ebf91aa16f3cce722d7cd5b898a43",
- "notes": "Esri World Imagery now works on every PlaneSite computer automatically, through Edko's account (no key needed). All computers together stay inside Esri's free monthly allowance; after that, USDA NAIP is shown until the next month.",
+ "app_zip": "updates/planesite-app-2.0.20.zip",
+ "sha256": "67d7a07734b599d36828a9fe4b7d0fe95aebfb5c76ce89afea899f5ba6a17726",
+ "notes": "Fixes darker rectangular patches in orthos where a passing cloud shadowed a few photos.",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
