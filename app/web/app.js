@@ -843,22 +843,27 @@ function syncBaseSource() {
     naip: "Aerial imagery from the USDA, about 60 cm, usually 1–3 years old.",
     esri: "Esri World Imagery, often 30 cm or better and more recent.",
   };
-  let note = notes[want] + " Needs internet the first time an area is shown; it is then kept with the project.";
-  if (want === "esri" && e && !e.configured) note = "Add your Esri key in Esri settings to use it. Showing USDA NAIP until then.";
-  else if (want === "esri" && e && e.over) note = "This month's Esri limit on this computer is used up, so USDA NAIP is shown until next month.";
+  const shared = !e || e.mode !== "own";
+  let note = notes[want] + (want === "esri" ? " Needs internet the first time an area is shown; kept on this computer for 30 days."
+                                            : " Needs internet the first time an area is shown; it is then kept with the project.");
+  if (want === "esri" && e && !e.configured) note = "Couldn't reach Edko's imagery service (no internet?). Showing USDA NAIP for now.";
+  else if (want === "esri" && e && e.over) note = shared
+    ? "This month's Esri allowance for all PlaneSite computers is used up, so USDA NAIP is shown until next month."
+    : "This month's Esri limit on this computer is used up, so USDA NAIP is shown until next month.";
   $("baseNote").textContent = note;
   const use = $("esriUse");
-  if (e && e.configured) {
+  if (want === "esri" && e && e.configured && e.limit) {
     use.hidden = false;
-    const pct = e.limit ? (100 * e.used) / e.limit : 0;
-    use.textContent = "Esri tiles this month on this computer: " + fmt(e.used) + " of " + fmt(e.limit) +
-      " (" + (pct < 1 && e.used ? "<1" : Math.round(pct)) + "%)" + (e.error ? ". " + e.error : "");
+    const pct = (100 * e.used) / e.limit;
+    use.textContent = "Esri tiles this month" + (shared ? ", all PlaneSite computers: " : " on this computer: ") + fmt(e.used) +
+      " of " + fmt(e.limit) + " (" + (pct < 1 && e.used ? "<1" : Math.round(pct)) + "%)" + (e.error ? ". " + e.error : "");
     use.classList.toggle("warn", pct >= 80 || !!e.error);
   } else use.hidden = true;
-  // switched to NAIP because the limit was reached: say so once
+  // switched to NAIP because the allowance was reached: say so once
   if (want === "esri" && e && e.over && esriWarned !== e.month) {
     esriWarned = e.month;
-    toast("Esri limit for this month reached on this computer. Showing USDA NAIP until next month.", 7000);
+    toast(shared ? "This month's Esri allowance (all PlaneSite computers) is used up. Showing USDA NAIP until next month."
+                 : "Esri limit for this month reached on this computer. Showing USDA NAIP until next month.", 7000);
   }
   if (layers.base && layers.base._src !== src) drawBase();
 }
@@ -904,11 +909,14 @@ async function openEsri() {
 }
 function showEsri(st) {
   if (!st) return;
-  $("esriKeyState").textContent = st.configured ? "A key is saved on this computer. Paste a new one to replace it." : "No key saved yet.";
-  $("esriRemove").hidden = !st.configured;
-  $("esriLimit").value = st.limit;
+  $("esriKeyState").textContent = st.own_key ? "Your key is saved on this computer and is used instead of Edko's account. Paste a new one to replace it." : "No key of your own saved (Edko's account is used).";
+  $("esriRemove").hidden = !st.own_key;
+  if (st.own_key) $("esriOwn").open = true;
+  $("esriLimit").value = st.own_limit || st.limit || 1000000;
+  $("esriVia").textContent = st.mode === "own" ? "Your own Esri key" : st.mode === "relay" ? "Edko's account (automatic)" : "Not reachable right now (no internet?)";
   const pct = st.limit ? Math.round((100 * st.used) / st.limit) : 0;
-  $("esriUsed").textContent = fmt(st.used) + " of " + fmt(st.limit) + " tiles (" + pct + "%), " + st.month;
+  $("esriUsed").textContent = st.limit ? fmt(st.used) + " of " + fmt(st.limit) + " tiles (" + pct + "%)" +
+    (st.mode === "own" ? " on this computer" : ", all PlaneSite computers") : "–";
 }
 async function esriSave(extra) {
   setErr("esriErr", "");
@@ -2272,7 +2280,6 @@ function wire() {
   $("lyrBaseSrc").onchange = () => {
     try { localStorage.setItem("planesite.baseSrc", $("lyrBaseSrc").value); } catch (e) { /* ignore */ }
     const e = status && status.esri;
-    if ($("lyrBaseSrc").value === "esri" && !(e && e.configured)) openEsri();
     syncBaseSource();
     if (layers.base && layers.base._src !== baseSource()) drawBase();
   };
@@ -2283,7 +2290,7 @@ function wire() {
     e.preventDefault();
     try {
       const st = await esriSave();
-      $("esriOk").textContent = st.configured ? "Saved." : "Saved. Add a key to use Esri imagery.";
+      $("esriOk").textContent = "Saved.";
       $("esriOk").hidden = false;
     } catch (err) { setErr("esriErr", err.message); }
   };
@@ -2300,7 +2307,7 @@ function wire() {
       if ($("esriKey").value.trim()) await esriSave();
       const r = await api("/api/esri/test", {});
       showEsri(r.status);
-      $("esriOk").textContent = "The key works: Esri sent imagery (1 tile counted).";
+      $("esriOk").textContent = r.via === "own" ? "Your key works: Esri sent imagery (1 tile counted)." : "Edko's imagery service is reachable and working.";
       $("esriOk").hidden = false;
     } catch (err) { setErr("esriErr", err.message); }
     finally { b.disabled = false; }

@@ -468,24 +468,28 @@
 <dialog class="modal" id="esriDlg" aria-labelledby="esriTitle">
   <form method="dialog" id="esriForm">
     <header class="modalhead"><h2 id="esriTitle">Esri World Imagery</h2><button class="iconbtn sm" value="cancel" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
-    <p class="hint">Sharper satellite imagery than NAIP (often 30 cm or better in the US), through your own free Esri account. Esri's free plan includes 2,000,000 map tiles a month; PlaneSite counts the tiles it uses and stops at the limit below, so there's never a charge.</p>
-    <ol class="esristeps">
-      <li>Sign up for a free <b>ArcGIS Location Platform</b> account at <button type="button" class="linkish" id="esriSite">location.arcgis.com</button>.</li>
-      <li>In its developer dashboard, create an <b>API key</b> with the <b>Basemaps</b> privilege.</li>
-      <li>Paste the key below. It's kept in this computer's password store, not in projects or settings files.</li>
-    </ol>
-    <label>API key<input type="password" id="esriKey" autocomplete="off" spellcheck="false" placeholder="Paste your Esri API key"></label>
-    <p class="hint small" id="esriKeyState"></p>
-    <label>Monthly limit on this computer (map tiles)<input type="number" id="esriLimit" min="1000" max="2000000" step="1000"></label>
-    <p class="hint small">The free 2,000,000 tiles are shared by every computer using the same Esri account. Keep the total of all computers' limits under 2,000,000; 1,000,000 here leaves room for a second computer. One tile covers about an acre at full detail, and imagery is kept with each project so it's only downloaded once.</p>
+    <p class="hint">Sharper satellite imagery than NAIP (often 30 cm or better in the US). PlaneSite gets it through Edko's Esri account automatically; nothing to set up. All PlaneSite computers together stop at a monthly limit inside Esri's free plan, so there's never a charge; after that, USDA NAIP is shown until the next month.</p>
     <div class="xyzinfo esriinfo">
+      <div><small>Imagery from</small><b id="esriVia">–</b></div>
       <div><small>Used this month</small><b id="esriUsed">–</b></div>
     </div>
+    <p class="hint small">Esri imagery is kept on this computer for 30 days, so an area is downloaded only once a month, and it isn't saved in projects (Esri's terms).</p>
+    <details class="esriown" id="esriOwn">
+      <summary>Use your own Esri key instead (optional)</summary>
+      <ol class="esristeps">
+        <li>Sign up for a free <b>ArcGIS Location Platform</b> account at <button type="button" class="linkish" id="esriSite">location.arcgis.com</button>.</li>
+        <li>Create an <b>API key</b> with the <b>Basemaps</b> privilege, and paste it below. It's kept in this computer's password store.</li>
+      </ol>
+      <label>API key<input type="password" id="esriKey" autocomplete="off" spellcheck="false" placeholder="Paste your Esri API key"></label>
+      <p class="hint small" id="esriKeyState"></p>
+      <label>Monthly limit on this computer (map tiles)<input type="number" id="esriLimit" min="1000" max="2000000" step="1000"></label>
+      <p class="hint small">With your own key, this computer counts its own tiles. Esri's free 2,000,000 are shared by every computer using that key's account.</p>
+    </details>
     <p class="form-error" id="esriErr" role="alert"></p>
     <p class="p2ok" id="esriOk" role="status" hidden></p>
     <div class="btnrow end">
-      <button class="ghost" type="button" id="esriRemove" hidden>Remove key</button>
-      <button class="ghost" type="button" id="esriTest">Test key</button>
+      <button class="ghost" type="button" id="esriRemove" hidden>Remove my key</button>
+      <button class="ghost" type="button" id="esriTest">Test</button>
       <button class="ghost" value="cancel">Close</button>
       <button class="primary" id="esriSave" value="save">Save</button>
     </div>

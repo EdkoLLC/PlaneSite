@@ -592,3 +592,6 @@ dialog.modal .bar { margin: 4px 0 12px; }
 .esristeps { margin: 4px 0 12px; padding-left: 20px; font-size: 13px; display: grid; gap: 4px; }
 .esriinfo div { grid-template-columns: 130px 1fr; }
 #esriUse.warn { color: #8A5A00; }
+.esriown { margin: 10px 0 4px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-s); }
+.esriown summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.esriown[open] summary { margin-bottom: 8px; }
