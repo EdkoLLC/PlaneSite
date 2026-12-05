@@ -31,6 +31,9 @@ BLOCK = 4                                    # tiles are fetched 4 x 4 at a time
 _block_locks = {}
 _block_locks_lock = threading.Lock()
 ERROR = "error"
+PENDING = "pending"
+_pending = {}
+_pending_lock = threading.Lock()
 
 
 def _get(url, timeout=20):
@@ -91,6 +94,41 @@ def tile(cache_dir, z, x, y, origin, r0):
         _block_locks.pop(key, None)
     hit = _cached(d, x, y)
     return None if hit is False else hit
+
+
+def tile_nowait(cache_dir, z, x, y, origin, r0, wait=1.0):
+    """Like tile(), but never keeps the caller waiting on the image service for more than `wait`
+    seconds: an uncached tile's block is fetched in the background and PENDING is returned, and the
+    window asks again a moment later. A browser only opens a few connections to PlaneSite, and
+    slow satellite tiles holding them made the orthomosaic's sharp tiles wait in line."""
+    epsg, e0, n0 = origin
+    d = os.path.join(cache_dir, "%d_%d_%d" % (epsg, e0, n0), str(z))
+    hit = _cached(d, x, y)
+    if hit is not False:
+        return hit
+    key = (d, (x // BLOCK) * BLOCK, (y // BLOCK) * BLOCK)
+    with _pending_lock:
+        job = _pending.get(key)
+        if job is None:
+            job = {"done": threading.Event(), "res": None}
+            _pending[key] = job
+
+            def run():
+                try:
+                    job["res"] = tile(cache_dir, z, x, y, origin, r0)
+                except Exception:
+                    job["res"] = ERROR
+                finally:
+                    job["done"].set()
+                    with _pending_lock:
+                        _pending.pop(key, None)
+            threading.Thread(target=run, daemon=True).start()
+    if not job["done"].wait(wait):
+        return PENDING
+    hit = _cached(d, x, y)
+    if hit is not False:
+        return hit
+    return ERROR if job["res"] == ERROR else None
 
 
 _PF = {"key": None}

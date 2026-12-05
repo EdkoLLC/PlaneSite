@@ -1614,10 +1614,12 @@ class Handler(BaseHTTPRequestHandler):
                 from . import basemap
                 res = None
                 if S.dir and S.origin:
-                    res = basemap.tile(L.basemap_dir(S.dir), int(m.group(1)), int(m.group(2)),
-                                       int(m.group(3)), S.origin, R0)
-                if res == basemap.ERROR:          # couldn't reach the image service: the window retries
-                    return self._send(503, b"", "text/plain", {"Cache-Control": "no-store"})
+                    res = basemap.tile_nowait(L.basemap_dir(S.dir), int(m.group(1)), int(m.group(2)),
+                                              int(m.group(3)), S.origin, R0)
+                if res in (basemap.ERROR, basemap.PENDING):
+                    # still downloading, or the image service couldn't be reached: the window asks
+                    # again shortly (it never waits here, so the orthomosaic's tiles aren't held up)
+                    return self._send(503, b"", "text/plain", {"Cache-Control": "no-store", "Retry-After": "2"})
                 if not res:
                     return self._send(200, EMPTY_PNG, "image/png", {"Cache-Control": "max-age=86400"})
                 return self._send(200, res[0], res[1], {"Cache-Control": "max-age=31536000, immutable"})
