@@ -676,14 +676,13 @@
 <dialog class="modal" id="fbDlg" aria-labelledby="fbTitle">
   <form method="dialog" id="fbForm" novalidate>
     <header class="modalhead"><h2 id="fbTitle">Send feedback</h2><button class="iconbtn sm" value="cancel" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
-    <p class="hint">A suggestion, something that didn't work, or anything else about PlaneSite. It goes straight to Edko.</p>
+    <p class="hint">A suggestion, something that didn't work, or anything else about PlaneSite.</p>
     <label>Message<textarea id="fbMsg" rows="7" maxlength="8000" placeholder="What would make PlaneSite better for you?"></textarea></label>
     <div class="fbrow">
       <label>Your name <small>(optional)</small><input type="text" id="fbName" maxlength="100" autocomplete="name"></label>
       <label>Email for a reply <small>(optional)</small><input type="email" id="fbEmail" maxlength="200" autocomplete="email"></label>
     </div>
     <label class="check" id="fbProjWrap"><input type="checkbox" id="fbProj" checked> Mention the open project's name</label>
-    <p class="hint small">PlaneSite's version and your operating system are included. Nothing else from this computer is sent.</p>
     <p class="hint small" id="fbWaiting" hidden></p>
     <p class="form-error" id="fbErr" role="alert"></p>
     <div class="btnrow end">
