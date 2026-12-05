@@ -53,7 +53,12 @@ def tile_bounds(z, x, y, origin, r0):
 def _dir(cache_dir, origin, z, source="naip"):
     """Where a level's tiles are kept: NAIP as before 2.0.18, other sources in their own folder."""
     epsg, e0, n0 = origin
-    base = cache_dir if source == "naip" else os.path.join(cache_dir, source)
+    if source == "esri":
+        # Esri imagery only in PlaneSite's short-term cache, never in the project (esri.py)
+        from . import esri
+        base = esri.map_cache_dir()
+    else:
+        base = cache_dir if source == "naip" else os.path.join(cache_dir, source)
     return os.path.join(base, "%d_%d_%d" % (epsg, e0, n0), str(z))
 
 
@@ -222,13 +227,14 @@ def _fetch_esri_block(d, z, bx, by, origin, r0):
     from . import esri
     xmin, _, _, ymax = tile_bounds(z, bx, by, origin, r0)
     _, ymin, xmax, _ = tile_bounds(z, bx + BLOCK - 1, by + BLOCK - 1, origin, r0)
+    esri.clean_cache()                     # (daily) drop Esri imagery past its keeping time
     try:
         with _slots:
             im = esri.block_rgba(xmin, ymin, xmax, ymax, TILE * BLOCK, origin[0])
     except (esri.OverBudget, esri.NoKey):
         return OVER
     except Exception:
-        return False
+        return False                       # try again later; tiles that arrived stay cached
     if im is None:
         im = np.zeros((TILE * BLOCK, TILE * BLOCK, 4), np.uint8)       # Esri has nothing here
     _save_block(d, bx, by, im)

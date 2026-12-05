@@ -1,0 +1,14 @@
+name = "planesite-imagery"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# all PlaneSite installs together stop here each month (Esri's free plan: 2,000,000 basemap tiles)
+CAP = "1900000"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "planesite-imagery"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# The Esri key is a secret, never in this file:  wrangler secret put ESRI_KEY

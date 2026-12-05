@@ -211,6 +211,25 @@ def _draw_areas(rgb, areas, extent, s, labels, acres, label_size):
     rgb[:] = np.asarray(img)
 
 
+def _credit(rgb, alpha, text):
+    """Small credit line in the bottom-right corner (required for Esri imagery)."""
+    from PIL import Image, ImageDraw
+    h, w = rgb.shape[:2]
+    px = max(10, int(round(max(w, h) * 0.009)))
+    font = _font(px)
+    img = Image.fromarray(rgb)
+    d = ImageDraw.Draw(img)
+    bb = d.textbbox((0, 0), text, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    pad = max(3, px // 3)
+    x0, y0 = w - tw - 3 * pad, h - th - 3 * pad
+    d.rectangle([x0, y0, w - pad, h - pad], fill=(255, 255, 255))
+    d.text((x0 + pad - bb[0], y0 + pad - bb[1]), text, font=font, fill=(40, 40, 40))
+    rgb[:] = np.asarray(img)
+    if alpha is not None:
+        alpha[int(y0):h - pad + 1, int(x0):w - pad + 1] = 255
+
+
 def make(path, extent, long_px, fmt="jpeg", ortho_path=None, native_gsd=None, areas=None, labels=False,
          acres=False, label_size="small", basemap=None, crs_wkt=None, jpeg_quality=90):
     """Write the snapshot to path (extension decides nothing; fmt does). extent in UTM metres.
@@ -244,6 +263,8 @@ def make(path, extent, long_px, fmt="jpeg", ortho_path=None, native_gsd=None, ar
         if png:
             np.maximum(alpha, omask, out=alpha)
         del orgb, omask
+    if used_base and len(basemap) > 3 and basemap[3] == "esri":
+        _credit(canvas, alpha, "Powered by Esri | Imagery: Esri, Vantor, Earthstar Geographics, GIS User Community")
     if areas:
         before = canvas.copy() if png else None
         _draw_areas(canvas, areas, extent, s, labels, acres, label_size)

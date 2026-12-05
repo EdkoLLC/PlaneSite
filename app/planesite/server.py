@@ -1087,6 +1087,14 @@ def esri_setup():
     from . import esri
     esri.configure(limit=(S.cfg.get("esri") or {}).get("limit", esri.DEFAULT_LIMIT))
 
+    def warm():
+        try:
+            esri.relay_url()              # where Edko's imagery relay is (services.json)
+            esri.clean_cache(force=True)  # drop Esri imagery past its keeping time
+        except Exception:
+            pass
+    threading.Thread(target=warm, daemon=True).start()
+
 
 def basemap_prefetch(source="naip"):
     """Start fetching the satellite map around the job: its fields, the orthomosaic or the photos
@@ -1121,9 +1129,9 @@ def basemap_prefetch(source="naip"):
     half = max(1000.0, 0.75 * max(max(xs) - min(xs), max(ys) - min(ys)))
     box = (cx - half, cy - half, cx + half, cy + half)
     src = base_source(source)
-    # Esri tiles count against the monthly allowance: fetch ahead only the overview levels
-    return {"blocks": basemap.prefetch(L.basemap_dir(S.dir), S.origin, R0, box, source=src,
-                                       zmax=6 if src == "esri" else 7, limit=100 if src == "esri" else 160)}
+    if src == "esri":
+        return {"blocks": 0}      # Esri imagery is never downloaded ahead (its terms: no bulk export)
+    return {"blocks": basemap.prefetch(L.basemap_dir(S.dir), S.origin, R0, box, source=src)}
 
 
 # ------------------------------------------------------------------- publish map tiles
@@ -1855,19 +1863,24 @@ class Handler(BaseHTTPRequestHandler):
             return esri.status()
         if path == "/api/esri/test":
             from . import esri
-            if not esri.key():
-                raise ApiError("Enter your Esri key first.")
-            try:
-                t = esri._get_tile(3, 3, 2)          # one small tile over North America (counts as 1)
-            except esri.OverBudget:
-                raise ApiError("This month's Esri limit on this computer is used up.")
-            except esri.NoKey:
-                raise ApiError(esri.status()["error"] or "Esri didn't accept the key.")
-            except Exception as e:
-                raise ApiError("Couldn't reach Esri (%s). Check the internet connection." % type(e).__name__)
-            if t is None:
-                raise ApiError("Esri answered, but without imagery. Check that the key has access to basemaps.")
-            return {"ok": True, "status": esri.status()}
+            if esri.key():
+                try:
+                    t = esri._own_fetch(3, 3, 2)          # one small tile over North America (counts as 1)
+                except esri.OverBudget:
+                    raise ApiError("This month's Esri limit on this computer is used up.")
+                except esri.NoKey:
+                    raise ApiError(esri.status()["error"] or "Esri didn't accept the key.")
+                except Exception as e:
+                    raise ApiError("Couldn't reach Esri (%s). Check the internet connection." % type(e).__name__)
+                if t is None:
+                    raise ApiError("Esri answered, but without imagery. Check that the key has access to basemaps.")
+                return {"ok": True, "via": "own", "status": esri.status()}
+            if not esri.relay_url():
+                raise ApiError("Couldn't find Edko's imagery service. Check the internet connection.")
+            esri._relay_status_refresh()
+            if not esri._state["relay_use"]:
+                raise ApiError("Edko's imagery service didn't answer. Check the internet connection.")
+            return {"ok": True, "via": "relay", "status": esri.status()}
         if path == "/api/publish/signin":
             return _pub(_dest(b).start_signin)
         if path == "/api/publish/signout":
