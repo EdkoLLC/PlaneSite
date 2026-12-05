@@ -1,9 +1,9 @@
 {
- "version": "2.0.17",
+ "version": "2.0.18",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.17.zip",
- "sha256": "dc054e8e8ad0321423d7fcdbc735962e12ca96fcc7ddd0288c52d9d14e1e2eca",
- "notes": "Fix: a processed orthomosaic now shows at full sharpness with the satellite map turned on (slow satellite downloads were holding up the sharp map tiles).",
+ "app_zip": "updates/planesite-app-2.0.18.zip",
+ "sha256": "d3ccd387c53cee540b2e79c324e371021faa971fa59d77c7b588767dbf8bddb5",
+ "notes": "New: Esri World Imagery as the satellite map (sharper and often newer than NAIP), using your own free Esri key. PlaneSite counts the tiles and stays under your monthly limit, so there's never a charge.",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
