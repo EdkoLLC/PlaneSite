@@ -1,9 +1,9 @@
 {
- "version": "2.0.20",
+ "version": "2.0.21",
  "runtime": 3,
- "app_zip": "updates/planesite-app-2.0.20.zip",
- "sha256": "67d7a07734b599d36828a9fe4b7d0fe95aebfb5c76ce89afea899f5ba6a17726",
- "notes": "Fixes darker rectangular patches in orthos where a passing cloud shadowed a few photos.",
+ "app_zip": "updates/planesite-app-2.0.21.zip",
+ "sha256": "b2846c52c9dc3e7185175272efcd6d35e26342bfdf8698baec4c228c94411e05",
+ "notes": "New Feedback button (top right): send suggestions or problems straight to Edko.",
  "date": "2026-12-05",
  "full_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-Setup.exe",
  "mac_url": "https://github.com/EdkoLLC/PlaneSite/releases/latest/download/PlaneSite-mac-arm64.zip"
