@@ -1694,7 +1694,7 @@ const BND_FOLDER = { generic: "Other software", dji_mapping: "DJI Pilot 2", dji_
 const bndTarget = () => document.querySelector("input[name=bndtarget]:checked").value;
 // ------------------------------------------------------------------ snapshot image
 const snap = { info: null, dir: "", view: null };
-const SNAP_MIN = 1000, SNAP_MAX = 10000;
+const SNAP_MIN = 1000, SNAP_MAX = 25000;
 function snapExtent() {
   const whole = document.querySelector("input[name=snapext]:checked").value === "whole";
   if (whole && snap.info && snap.info.bounds) return snap.info.bounds;
