@@ -681,6 +681,12 @@ def make_snapshot(b):
                             if base else None, crs_wkt=crs_wkt)
     except PermissionError:
         raise ApiError("That picture is open in another program. Close it there and export again.")
+    except Exception as e:
+        if not (isinstance(e, MemoryError) or "insufficient memory" in str(e).lower()
+                or "out of memory" in str(e).lower()):
+            raise
+        raise ApiError("Not enough memory for a picture this large. Move the slider towards Smaller file, "
+                       "or close other programs and try again.")
     try:
         open_in_explorer(path)
     except Exception:
